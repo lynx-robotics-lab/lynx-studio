@@ -6,6 +6,11 @@
 
 Lynx Recorder is a Linux desktop app for recording raw, time-synced data from a multi-sensor lidar rig, for later SLAM and odometry work. It records a **Hesai Pandar40P** and a **Livox Mid-360** (with its built-in IMU) at full rate, with the PC acting as the PTP master for both lidars. You get a live fused point-cloud view, a replay viewer for finished recordings, Livox-to-Hesai self-calibration, and a Sync tab that shows whether the clocks are locked and fixes the network and PTP setup for you. The recorder runs as its own process, so a recording keeps going if the window is closed or crashes.
 
+<p align="center">
+  <a href="docs/video/lynx-recorder.mp4"><img src="docs/video/lynx-recorder-teaser.gif" alt="Lynx Recorder in 35 seconds (click for the full video)" width="100%"></a>
+  <br><sub>Lynx Recorder in 35 seconds. Click for the full video (<a href="docs/video/lynx-recorder.mp4">MP4</a>). Its processing app, <b>Lynx Forge</b>, installs from the same apt repository.</sub>
+</p>
+
 ## Features
 
 - **Live preview and recording:** fused Hesai + Livox point cloud, IMU strip, per-sensor rate, packets per second, PTP offset and packet loss. Record and Stop with a session name.

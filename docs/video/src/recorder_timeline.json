@@ -1,0 +1,294 @@
+{
+ "meta": {
+  "w": 1920,
+  "h": 1080,
+  "fps": 30,
+  "dur": 35.0,
+  "clock": "reads",
+  "register": "editorial",
+  "loop": false,
+  "grid": "none",
+  "hookWaiver": null,
+  "vo": {
+   "status": null,
+   "file": null,
+   "rateWps": null
+  }
+ },
+ "objects": [
+  {
+   "id": "shell",
+   "role": "constant",
+   "what": "the app's window: header, tabs, footer"
+  }
+ ],
+ "scenes": [
+  {
+   "id": "hook",
+   "start": 0.0,
+   "end": 4.5,
+   "beats": {
+    "hook": 0.0
+   },
+   "reads": [],
+   "transitionOut": {
+    "type": "cut",
+    "why": "from the promise to the live view it starts in",
+    "bridge": "shell"
+   }
+  },
+  {
+   "id": "live",
+   "start": 4.5,
+   "end": 11.5,
+   "beats": {
+    "cloud": 4.5,
+    "card": 8.9
+   },
+   "reads": [],
+   "transitionOut": {
+    "type": "cut",
+    "why": "next step: are the clocks synced?",
+    "bridge": "shell"
+   }
+  },
+  {
+   "id": "sync",
+   "start": 11.5,
+   "end": 16.5,
+   "beats": {
+    "fix": 12.0
+   },
+   "reads": [],
+   "transitionOut": {
+    "type": "cut",
+    "why": "cause -> effect: a synced recording",
+    "bridge": "shell"
+   }
+  },
+  {
+   "id": "replay",
+   "start": 16.5,
+   "end": 24.0,
+   "beats": {
+    "hero": 20.0
+   },
+   "reads": [],
+   "transitionOut": {
+    "type": "cut",
+    "why": "next step: fuse the two lidars right",
+    "bridge": "shell"
+   }
+  },
+  {
+   "id": "calibrate",
+   "start": 24.0,
+   "end": 30.0,
+   "beats": {
+    "in": 24.0
+   },
+   "reads": [],
+   "transitionOut": {
+    "type": "cut",
+    "why": "the end card"
+   }
+  },
+  {
+   "id": "end",
+   "start": 30.0,
+   "end": 35.0,
+   "beats": {
+    "cta": 30.4
+   },
+   "reads": [],
+   "transitionOut": {}
+  }
+ ],
+ "cuts": [
+  4.5,
+  11.5,
+  16.5,
+  24.0,
+  30.0
+ ],
+ "hero": {
+  "t": 20.0,
+  "what": "the camera tracks the 30-minute recording's Hesai PTP lane, green end to end"
+ },
+ "silences": [],
+ "texts": [
+  {
+   "id": "c_live",
+   "text": "Both lidars live, as one fused point cloud.",
+   "from": 4.6,
+   "to": 8.6,
+   "role": "term",
+   "px": 52,
+   "box": [
+    96,
+    977,
+    1015,
+    46
+   ]
+  },
+  {
+   "id": "c_card",
+   "text": "Rates and sync, per sensor.",
+   "from": 8.8,
+   "to": 11.4,
+   "role": null,
+   "px": 52,
+   "box": [
+    96,
+    977,
+    675,
+    46
+   ]
+  },
+  {
+   "id": "c_sync",
+   "text": "The Sync tab checks every clock, and names the fix: start PTP.",
+   "from": 11.6,
+   "to": 16.3,
+   "role": "term",
+   "px": 52,
+   "box": [
+    96,
+    976,
+    1542,
+    47
+   ]
+  },
+  {
+   "id": "c_replay",
+   "text": "A 30-minute recording, PTP-synced from start to end.",
+   "from": 17.8,
+   "to": 22.8,
+   "role": null,
+   "px": 52,
+   "box": [
+    96,
+    976,
+    1328,
+    48
+   ]
+  },
+  {
+   "id": "c_calibrate",
+   "text": "Self-calibration: Livox points within 10 cm of Hesai, 16.3 % \u2192 50.5 %.",
+   "from": 24.1,
+   "to": 29.7,
+   "role": null,
+   "px": 52,
+   "box": [
+    96,
+    976,
+    1679,
+    47
+   ]
+  },
+  {
+   "id": "hook0",
+   "text": "Lynx Recorder",
+   "from": 0.0,
+   "to": 4.4,
+   "role": "hook",
+   "px": 108,
+   "box": [
+    110,
+    332,
+    740,
+    93
+   ]
+  },
+  {
+   "id": "hook1",
+   "text": "Record a Hesai + Livox",
+   "from": 0.0,
+   "to": 4.4,
+   "role": "hook",
+   "px": 86,
+   "box": [
+    110,
+    484,
+    921,
+    63
+   ]
+  },
+  {
+   "id": "hook2",
+   "text": "lidar rig, time-synced.",
+   "from": 0.0,
+   "to": 4.4,
+   "role": "hook",
+   "px": 86,
+   "box": [
+    110,
+    599,
+    889,
+    76
+   ]
+  },
+  {
+   "id": "hook3",
+   "text": "sudo apt install lynx-recorder",
+   "from": 0.0,
+   "to": 4.4,
+   "role": "cta",
+   "px": 56,
+   "box": [
+    110,
+    718,
+    1008,
+    50
+   ]
+  },
+  {
+   "id": "end0",
+   "text": "Lynx Recorder",
+   "from": 30.4,
+   "to": 35.0,
+   "role": "hook",
+   "px": 108,
+   "box": [
+    110,
+    412,
+    740,
+    93
+   ]
+  },
+  {
+   "id": "end1",
+   "text": "sudo apt install lynx-recorder",
+   "from": 30.4,
+   "to": 35.0,
+   "role": "cta",
+   "px": 56,
+   "box": [
+    110,
+    555,
+    1008,
+    50
+   ]
+  },
+  {
+   "id": "end2",
+   "text": "Ubuntu 22.04 and 24.04",
+   "from": 30.4,
+   "to": 35.0,
+   "role": null,
+   "px": 44,
+   "box": [
+    110,
+    635,
+    493,
+    33
+   ]
+  }
+ ],
+ "terms": [
+  "fused point cloud",
+  "PTP"
+ ],
+ "reads": []
+}
