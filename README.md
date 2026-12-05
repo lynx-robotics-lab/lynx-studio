@@ -55,7 +55,7 @@ echo "deb [signed-by=/usr/share/keyrings/lynx-recorder.gpg] $BASE/ ./" | sudo te
 sudo apt update && sudo apt install lynx-recorder
 ```
 
-Upgrades then come with `sudo apt update && sudo apt upgrade`. Without the repository, download the `.jammy` or `.noble` deb from the [latest GitHub Release](https://github.com/lynx-robotics-lab/lynx-recorder/releases/latest) and run `sudo apt install ./<file>.deb`.
+Upgrades then come with `sudo apt update && sudo apt upgrade`. The same repository has **Lynx Forge**, which processes the recordings: `sudo apt install lynx-forge`. Without the repository, download the `.jammy` or `.noble` deb from the [latest GitHub Release](https://github.com/lynx-robotics-lab/lynx-recorder/releases/latest) and run `sudo apt install ./<file>.deb`.
 
 The installer adds the user who ran `sudo` to the `lynx-recorder` group. **Log out and in again** (reboot if user lingering is on: `loginctl show-user $USER -p Linger`) so the group is active: its members run the Sync tab's Fix buttons without a password. Other users: `sudo usermod -aG lynx-recorder USER`. Then start **Lynx Recorder** from the application menu, or run `lynx-recorder`. Check an install with `lynx-recorder --self-test`. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
