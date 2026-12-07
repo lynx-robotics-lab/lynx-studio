@@ -6,11 +6,11 @@ import time
 import pytest
 from PySide6.QtWidgets import QApplication, QPushButton
 
-from lynx_recorder import system_checks as sc
-from lynx_recorder.main_window import MainWindow
-from lynx_recorder.settings import Settings
-from lynx_recorder.sync import screen as S
-from lynx_recorder.system import helper
+from lynx_studio import system_checks as sc
+from lynx_studio.main_window import MainWindow
+from lynx_studio.settings import Settings
+from lynx_studio.sync import screen as S
+from lynx_studio.system import helper
 
 FAKE = """#!/usr/bin/env python3
 import json, os, sys
@@ -212,7 +212,7 @@ def test_helper_missing_keeps_copy_and_says_how_to_install(qapp, xdg, monkeypatc
 
 def test_denied_pkexec_stops_background_role_polls(monkeypatch):
     """A pkexec 126/127 (not yet in the group: no re-login since install) must not re-prompt every few seconds."""
-    from lynx_recorder.system import helper
+    from lynx_studio.system import helper
     calls = []
     monkeypatch.setattr(helper, 'installed', lambda: True)
     monkeypatch.setattr(helper, 'run', lambda args, done=None: calls.append(args))

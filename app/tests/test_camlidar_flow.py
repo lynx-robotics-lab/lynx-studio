@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from lynx_recorder import calibration
-from lynx_recorder.calib import board, camlidar_flow as F
+from lynx_studio import calibration
+from lynx_studio.calib import board, camlidar_flow as F
 
 SPEC = board.default_spec('A3')  # 7x5, 51 mm squares
 SIZE = (2208, 1242)  # HD2K
@@ -152,7 +152,7 @@ def test_flow_end_to_end_capture_solve_save(xdg, tmp_path):
     # save next to an existing lidar extrinsic, and a later lidar calibration keeps the camera
     lid = calibration.save_new({'x': 0.1, 'y': 0.2, 'z': 0.3, 'roll': 0.0, 'pitch': 0.01, 'yaw': 1.0}, {'fitness_10cm': 0.9})
     F.save(32957407, flow.entry(32957407, 'HD2K'))
-    raw = json.loads((xdg / 'lynx-recorder' / 'calibration.json').read_text())
+    raw = json.loads((xdg / 'lynx-studio' / 'calibration.json').read_text())
     assert {k: raw[k] for k in calibration.KEYS} == {k: lid[k] for k in calibration.KEYS} and raw['metrics'] == lid['metrics']
     cam = raw['cameras']['32957407']
     assert cam['frame'].startswith('zed_left_rectified') and cam['lidar_frame'] == 'livox' and cam['n_poses'] == len(views)
@@ -204,9 +204,9 @@ def _wait(qapp, page, secs=10):
 
 
 def calib_page(qapp, xdg, monkeypatch, img):
-    from lynx_recorder.calib import screen as S
-    from lynx_recorder.main_window import MainWindow
-    from lynx_recorder.settings import Settings
+    from lynx_studio.calib import screen as S
+    from lynx_studio.main_window import MainWindow
+    from lynx_studio.settings import Settings
 
     s = Settings()
     s.cameras = [{'serial': 32957407, 'resolution': 'HD2K', 'fps': 15, 'enabled': True}]
@@ -223,7 +223,7 @@ def calib_page(qapp, xdg, monkeypatch, img):
 
 
 def test_calibrate_screen_camera_mode(qapp, xdg, monkeypatch):
-    from lynx_recorder.calib.engine import apply, to_T
+    from lynx_studio.calib.engine import apply, to_T
 
     R0, t0 = pose(25, 20, 0, (0.1, -0.1, 1.5))
     win, scr, page, flags = calib_page(qapp, xdg, monkeypatch, cv2.cvtColor(render(R0, t0), cv2.COLOR_GRAY2BGR))
@@ -277,8 +277,8 @@ def test_calibrate_screen_camera_mode(qapp, xdg, monkeypatch):
 def test_lidar_history_still_marks_active_after_a_camera_save(qapp, xdg):
     from PySide6.QtWidgets import QLabel
 
-    from lynx_recorder.main_window import MainWindow
-    from lynx_recorder.settings import Settings
+    from lynx_studio.main_window import MainWindow
+    from lynx_studio.settings import Settings
 
     calibration.save_new({'x': 0.1, 'y': 0.2, 'z': 0.3, 'roll': 0.0, 'pitch': 0.0, 'yaw': 1.0}, {'fitness_10cm': 0.9})
     calibration.save_camera(1, {'T_cam_lidar': np.eye(4).tolist()})

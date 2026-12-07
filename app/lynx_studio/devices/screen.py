@@ -314,7 +314,7 @@ class IpDialog(QDialog):
 
 def sbg_apply_command(port, baud):
     """(program, args) of the one-time SBG save (`sbg_config`), run with this app's python."""
-    return sys.executable, ['-m', 'lynx_recorder.sbg_config', port, str(baud)]
+    return sys.executable, ['-m', 'lynx_studio.sbg_config', port, str(baud)]
 
 
 def sbg_result(out):

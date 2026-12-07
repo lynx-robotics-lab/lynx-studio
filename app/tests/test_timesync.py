@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from lynx_recorder import timesync
+from lynx_studio import timesync
 
 
 def rates(t, rng, f_lo=0.3, f_hi=8.0, k=12):

@@ -6,12 +6,12 @@ import os
 import numpy as np
 import pytest
 
-from lynx_recorder.live import cameras as C
-from lynx_recorder.live import imu as I
-from lynx_recorder.live.camera import strip_rects
-from lynx_recorder.settings import Settings
-from lynx_recorder.zed import depth as D
-from lynx_recorder.zed import shm
+from lynx_studio.live import cameras as C
+from lynx_studio.live import imu as I
+from lynx_studio.live.camera import strip_rects
+from lynx_studio.settings import Settings
+from lynx_studio.zed import depth as D
+from lynx_studio.zed import shm
 
 
 def test_strip_tiles_fit_and_keep_16_9():
@@ -71,7 +71,7 @@ def test_cameras_fuse_through_their_lidar_calibrations():
 
 
 def test_imu_orientation_levels_by_roll_and_pitch_only():
-    from lynx_recorder.orient import quat_from_euler
+    from lynx_studio.orient import quat_from_euler
     # a camera nose down 30 deg, rolled 10, yawed 70: its IMU quaternion in lynx-zed's camera frame (inverse of zed_quat)
     w, bx, by, bz = quat_from_euler(math.radians(10), math.radians(-30), math.radians(70))
     R = C.level_R((-by, -bz, bx, w))
@@ -136,8 +136,8 @@ def test_depth_defaults_off_and_follows_the_switch(qapp, xdg, tmp_path, monkeypa
 def test_split_and_viewer_are_saved_and_restored(qapp, xdg):
     from PySide6.QtCore import Qt
 
-    from lynx_recorder.live.screen import LiveScreen
-    from lynx_recorder.main_window import MainWindow
+    from lynx_studio.live.screen import LiveScreen
+    from lynx_studio.main_window import MainWindow
 
     s = Settings()
     s.cameras = [{'serial': 4321, 'resolution': 'HD720', 'fps': 30, 'enabled': True}]
@@ -191,9 +191,9 @@ def test_time_offset_estimate_finds_the_lag_and_asks_for_motion():
 
 def test_project_lidar_draws_points_on_the_tile(qapp, monkeypatch, tmp_path):
     """PROJECT LIDAR: points in the Livox frame go through T_cam_lidar and the scaled intrinsics onto the image."""
-    from lynx_recorder.calib.engine import to_T
-    from lynx_recorder.live.camera import CameraStrip
-    from lynx_recorder.live.screen import lidar_in_livox
+    from lynx_studio.calib.engine import to_T
+    from lynx_studio.live.camera import CameraStrip
+    from lynx_studio.live.screen import lidar_in_livox
 
     serial = 99000088
     monkeypatch.setattr(shm, 'shm_path', lambda s: str(tmp_path / f'img-{s}'))
@@ -283,9 +283,9 @@ def test_compare_traces_break_at_gaps():
 def test_zed_points_join_the_lidar_view_through_the_calibrations(qapp, xdg, monkeypatch):
     """A wall 2 m in front of a camera whose calibration puts it 0.3 m ahead of the Livox, the Livox 0.1 m above the
     Hesai: the wall lands at x = 2.3 m (Livox and Hesai x forward), z ~ 0.1 m, in the image's colours."""
-    from lynx_recorder.calib import camlidar_flow as CF
-    from lynx_recorder.live import screen as LS
-    from lynx_recorder.main_window import MainWindow
+    from lynx_studio.calib import camlidar_flow as CF
+    from lynx_studio.live import screen as LS
+    from lynx_studio.main_window import MainWindow
 
     T = np.eye(4)
     T[:3, :3] = [[0, -1, 0], [0, 0, -1], [1, 0, 0]]  # Livox x forward, y left, z up -> camera x right, y down, z forward

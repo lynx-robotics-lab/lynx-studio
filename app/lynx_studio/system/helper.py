@@ -15,7 +15,7 @@ from .. import system_checks
 
 HELPER = '/usr/libexec/lynx-recorder/lynx-rig-helper'
 PKEXEC = '/usr/bin/pkexec'
-NOT_INSTALLED = 'Install the Lynx Recorder .deb package to fix this from the app'
+NOT_INSTALLED = 'Install the Lynx Studio .deb package to fix this from the app'
 ROLES = {'MASTER': 'master', 'SLAVE': 'slave'}  # helper portState -> subtitle role; anything else says nothing
 SERIAL_ROLES = ('sbg', 'vectornav', 'witmotion', 'gnss2', 'imu2')  # /dev/lynx-<role>; keep in step with the helper's ROLES
 SERIAL_TTY = re.compile(r'tty(USB|ACM)[0-9]{1,3}')

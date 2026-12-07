@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from lynx_recorder.calib import scene as S
-from lynx_recorder.calib.camlidar_flow import apply_T
+from lynx_studio.calib import scene as S
+from lynx_studio.calib.camlidar_flow import apply_T
 
 W, H = 640, 360
 K = np.array([[320., 0, 320], [0, 320, 180], [0, 0, 1]])
@@ -104,11 +104,11 @@ def test_clean_depth_drops_edges_and_range():
 def test_scene_page_capture_solve_accept(qapp, xdg, monkeypatch, tmp_path):
     import time
 
-    from lynx_recorder import calibration
-    from lynx_recorder.calib import camlidar_flow as F, scene_page as P
-    from lynx_recorder.calib import screen as SC
-    from lynx_recorder.main_window import MainWindow
-    from lynx_recorder.settings import Settings
+    from lynx_studio import calibration
+    from lynx_studio.calib import camlidar_flow as F, scene_page as P
+    from lynx_studio.calib import screen as SC
+    from lynx_studio.main_window import MainWindow
+    from lynx_studio.settings import Settings
 
     s = Settings()
     s.cameras = [{'serial': 32957407, 'resolution': 'HD720', 'fps': 15, 'enabled': True}]
@@ -142,7 +142,7 @@ def test_scene_page_capture_solve_accept(qapp, xdg, monkeypatch, tmp_path):
         if not (page.st.snap or page.busy) and page.st.views and page.st.job is None and page.st.result is None:
             page.solve()
     assert len(asked) == P.SNAPS and len(page.st.views) == 1, page.st.msg
-    saved = list((tmp_path / 'lynx-recorder' / 'scene').glob('32957407-*.npz'))
+    saved = list((tmp_path / 'lynx-studio' / 'scene').glob('32957407-*.npz'))
     assert len(saved) == 1 and np.load(saved[0])['lidar'].dtype == np.float32
     assert page.st.result is not None, page.st.msg
     assert np.linalg.norm(page.st.result['T'][:3, 3] - T[:3, 3]) < 0.01 and 'LIVOX → CAMERA' in page.res_l.text()

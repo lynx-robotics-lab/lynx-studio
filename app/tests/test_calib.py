@@ -8,10 +8,10 @@ import pytest
 import rigpy
 from PySide6.QtWidgets import QApplication
 
-from lynx_recorder.calib import engine, screen as S
-from lynx_recorder.main_window import MainWindow
-from lynx_recorder.replay.player import Index
-from lynx_recorder.settings import Settings
+from lynx_studio.calib import engine, screen as S
+from lynx_studio.main_window import MainWindow
+from lynx_studio.replay.player import Index
+from lynx_studio.settings import Settings
 
 
 def wait_until(cond, timeout=60.0):
@@ -102,8 +102,8 @@ def test_screen_builds_in_both_modes_and_keeps_state(qapp, xdg):
 
 def test_viewports_stay_flat_whatever_the_shared_display_mode(qapp, xdg):
     from dataclasses import replace
-    from lynx_recorder.pointstyle import PointStyle
-    from lynx_recorder.viewport import PointViewport
+    from lynx_studio.pointstyle import PointStyle
+    from lynx_studio.viewport import PointViewport
     st = Settings()
     st.point_style = replace(PointStyle(), transformer='height').to_dict()  # the Live / Replay choice
     win, scr = build(qapp, xdg)
@@ -148,13 +148,13 @@ def test_accept_writes_calibration_and_history(qapp, xdg):
     scr.spins['y'].setValue(0.0)
     assert scr.st.cand['x'] == 0.123456789
     scr.accept_b.click()
-    saved = json.loads((xdg / 'lynx-recorder' / 'calibration.json').read_text())
+    saved = json.loads((xdg / 'lynx-studio' / 'calibration.json').read_text())
     assert saved['z'] == 0.13 and abs(saved['yaw'] - np.radians(10)) < 1e-9 and saved['metrics']['source'] == 'replay demo'
     assert 'fine-tuned' in saved['note'] and saved['metrics']['starts_agree'] == 5
     assert saved['metrics']['from_init'] == 'fine-tune' and saved['x'] == 0.123456789
-    hist = list((xdg / 'lynx-recorder' / 'calibrations').glob('*.json'))
+    hist = list((xdg / 'lynx-studio' / 'calibrations').glob('*.json'))
     assert len(hist) == 1 and json.loads(hist[0].read_text()) == saved
-    assert not list((xdg / 'lynx-recorder').rglob('*.tmp'))
+    assert not list((xdg / 'lynx-studio').rglob('*.tmp'))
     assert win.tap.extrinsic['z'] == 0.13 and scr.st.run is None and not scr.accept_b.isEnabled()
     assert scr.hist.count() == 1
     assert scr.st.msg[1] == 'ok'
@@ -162,7 +162,7 @@ def test_accept_writes_calibration_and_history(qapp, xdg):
     scr.st.cand = dict(cand)
     scr.refresh()
     scr.reject_b.click()
-    assert scr.st.run is None and json.loads((xdg / 'lynx-recorder' / 'calibration.json').read_text()) == saved
+    assert scr.st.run is None and json.loads((xdg / 'lynx-studio' / 'calibration.json').read_text()) == saved
     win.close()
 
 
@@ -211,7 +211,7 @@ def test_segment_read_and_run_on_a_session(qapp, xdg, mini_session):
 
 
 def test_history_marks_the_active_entry_and_imports_say_so(qapp, xdg, tmp_path, monkeypatch):
-    from lynx_recorder import calibration
+    from lynx_studio import calibration
     src = tmp_path / 'extrinsic.json'
     src.write_text(json.dumps(dict(x=0, y=0, z=0.1, roll=0, pitch=0, yaw=1.0, fitness_10cm=0.48)))
     monkeypatch.setattr(calibration, 'HESAI_LIVOX', src)
@@ -219,7 +219,7 @@ def test_history_marks_the_active_entry_and_imports_say_so(qapp, xdg, tmp_path, 
     assert imported['metrics']['source'] == 'imported'
     time.sleep(0.01)
     newer = calibration.save_new(dict(x=0, y=0, z=0.2, roll=0, pitch=0, yaw=1.1), {'source': 'live', 'fitness_10cm': 0.6})
-    (xdg / 'lynx-recorder' / 'calibration.json').write_text(json.dumps(imported))  # the imported one is the active content again
+    (xdg / 'lynx-studio' / 'calibration.json').write_text(json.dumps(imported))  # the imported one is the active content again
     win, scr = build(qapp, xdg)
     rows = [scr.hist.itemAt(i).widget().layout().itemAt(2).widget().text() for i in range(scr.hist.count())]
     assert sorted(rows) == ['60.0 %', 'IMPORTED · hesai_livox   ACTIVE']
@@ -227,7 +227,7 @@ def test_history_marks_the_active_entry_and_imports_say_so(qapp, xdg, tmp_path, 
 
 
 def test_save_failure_is_shown_and_active_file_is_written_first(qapp, xdg, monkeypatch):
-    from lynx_recorder import calibration
+    from lynx_studio import calibration
     win, scr = build(qapp, xdg)
     cand = dict(x=0.0, y=0.0, z=0.0, roll=0.0, pitch=0.0, yaw=0.0)
     scr.st.run, scr.st.tree = fake_run(cand)
@@ -241,7 +241,7 @@ def test_save_failure_is_shown_and_active_file_is_written_first(qapp, xdg, monke
     monkeypatch.setattr(calibration, '_write', fail_history)
     scr.accept_b.click()
     assert 'disk full' in scr.status.text() and scr.st.run is not None  # retryable
-    assert json.loads((xdg / 'lynx-recorder' / 'calibration.json').read_text())['z'] == 0.0  # written before the history
+    assert json.loads((xdg / 'lynx-studio' / 'calibration.json').read_text())['z'] == 0.0  # written before the history
     win.close()
 
 

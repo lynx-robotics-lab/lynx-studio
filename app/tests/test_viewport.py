@@ -7,9 +7,9 @@ import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent, QVector3D, QWheelEvent
 
-from lynx_recorder import theme
-from lynx_recorder.pointstyle import PointStyle
-from lynx_recorder.viewport import GROUND_Z, PointViewport, grab_with_children, pack
+from lynx_studio import theme
+from lynx_studio.pointstyle import PointStyle
+from lynx_studio.viewport import GROUND_Z, PointViewport, grab_with_children, pack
 
 HES, LIV = 144_400, 20_000  # the spike's 164,400-point scene
 
@@ -207,8 +207,8 @@ def test_legend_pick_in_main_window_rebuild_raises_nothing(qapp, xdg, black, mon
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
 
-    from lynx_recorder import main_window
-    from lynx_recorder.settings import Settings
+    from lynx_studio import main_window
+    from lynx_studio.settings import Settings
 
     views, errors = [], []
     monkeypatch.setattr(sys, 'excepthook', lambda *a: errors.append(a))
@@ -280,7 +280,7 @@ def test_source_toggle_and_view_state_survive_rebuild(qapp, black):
 def test_shader_failure_shows_message_not_tracebacks(qapp, black, monkeypatch):
     import sys
 
-    from lynx_recorder import viewport
+    from lynx_studio import viewport
     errors = []
     monkeypatch.setattr(sys, 'excepthook', lambda *a: errors.append(a))
     monkeypatch.setattr(viewport, 'FS', '#version 999\nbroken')

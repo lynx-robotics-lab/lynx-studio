@@ -1,9 +1,9 @@
 #!/bin/sh
-# Removes only what the package owns. ~/.config/lynx-recorder and recordings are never touched.
+# Removes only what the package owns. ~/.config/lynx-studio and recordings are never touched.
 set -e
 case "$1" in
 remove|purge)
-    rm -rf /opt/lynx-recorder   # the private venv: pyc files written at run time are not in the package list
+    rm -rf /opt/lynx-studio   # the private venv: pyc files written at run time are not in the package list
     rmdir /usr/libexec/lynx-recorder 2>/dev/null || true
     if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
     if command -v udevadm >/dev/null 2>&1 && [ -d /run/udev ]; then udevadm control --reload-rules || true; fi

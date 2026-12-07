@@ -153,7 +153,7 @@ class Tap(QObject):
             probe = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             try:
                 probe.connect(str(self.path))
-                raise OSError('tap socket is in use by another Lynx Recorder')
+                raise OSError('tap socket is in use by another Lynx Studio')
             except (ConnectionRefusedError, FileNotFoundError):  # nobody bound: left over from a crashed UI
                 self.path.unlink(missing_ok=True)
             finally:

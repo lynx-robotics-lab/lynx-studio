@@ -1,7 +1,7 @@
 """lynx-zed: the one process that owns a ZED camera (design.md section 13). Runs on the interpreter that can
-`import pyzed` (see `probe.find_python`), with `lynx_recorder` on its path. stdlib + numpy + pyzed + rigpy, no Qt.
+`import pyzed` (see `probe.find_python`), with `lynx_studio` on its path. stdlib + numpy + pyzed + rigpy, no Qt.
 
-    python3 -m lynx_recorder.zed.capture --serial S --resolution HD720 --fps 30 --out DIR --name zed_S
+    python3 -m lynx_studio.zed.capture --serial S --resolution HD720 --fps 30 --out DIR --name zed_S
         [--record] [--exposure-cap-ms 8] [--preview-width 960]
 
 - With --record: DIR/<name>.svo2 (H.265, NVENC when present), DIR/<name>_imu.rpk (kind 5) and
@@ -45,9 +45,9 @@ import sys
 import threading
 import time
 
-from lynx_recorder.system.usb import USB3_SPEED, ZED2I_MODES, ZED_VENDOR, scan, zed_budget_mbps
-from lynx_recorder.zed import depth as zdepth
-from lynx_recorder.zed import shm
+from lynx_studio.system.usb import USB3_SPEED, ZED2I_MODES, ZED_VENDOR, scan, zed_budget_mbps
+from lynx_studio.zed import depth as zdepth
+from lynx_studio.zed import shm
 
 try:
     import pyzed.sl as sl

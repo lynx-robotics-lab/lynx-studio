@@ -21,10 +21,10 @@ docker run --rm \
     cd /work
     SUDO_USER=builder ./install.sh --no-rig
     echo "== self-test as builder =="
-    runuser -u builder -- env HOME='$H' /usr/local/bin/lynx-recorder --self-test
+    runuser -u builder -- env HOME='$H' /usr/local/bin/lynx-studio --self-test
     test -x /usr/libexec/lynx-recorder/lynx-rig-helper && test -f /usr/share/polkit-1/actions/com.lynxrobotics.recorder.policy
     SUDO_USER=builder ./install.sh --no-rig >/dev/null   # idempotent re-run
     ./uninstall.sh
-    ! test -e /opt/lynx-recorder && ! test -e /usr/local/bin/lynx-recorder
+    ! test -e /opt/lynx-studio && ! test -e /usr/local/bin/lynx-studio
     echo "== OK: $(. /etc/os-release; echo "$PRETTY_NAME") =="
   '

@@ -3,22 +3,25 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "lynx-recorder"
-version = "0.4.8"
-description = "Lynx Recorder: record, replay and calibrate the Hesai + Livox lidar rig"
+name = "lynx-studio"
+version = "1.0.0"
+description = "Lynx Studio: record, replay and calibrate a Hesai + Livox lidar rig, and design rigs"
 requires-python = ">=3.10"
 dependencies = [
     "PySide6-Essentials>=6.8,<6.12; python_version < '3.12'",
     "PySide6-Essentials>=6.8; python_version >= '3.12'",
+    "PySide6-Addons>=6.8,<6.12; python_version < '3.12'",  # Qt WebEngine: the Design workspace
+    "PySide6-Addons>=6.8; python_version >= '3.12'",
     "numpy",
     "opencv-python-headless",
 ]
 
 [project.scripts]
-lynx-recorder = "lynx_recorder.__main__:main"
+lynx-studio = "lynx_studio.__main__:main"
+lynx-recorder = "lynx_studio.__main__:main"  # the name before the rename
 
 [tool.setuptools.packages.find]
-include = ["lynx_recorder*"]
+include = ["lynx_studio*"]
 
 [tool.setuptools.package-data]
-lynx_recorder = ["assets/fonts/*.ttf", "assets/icons/*.svg", "assets/*.svg"]
+lynx_studio = ["assets/fonts/*.ttf", "assets/icons/*.svg", "assets/*.svg", "design/web/index.html", "design/web/design.js", "design/web/rigdata.js"]

@@ -3,9 +3,9 @@
 import pytest
 from PySide6.QtWidgets import QDialog, QLabel, QPushButton
 
-from lynx_recorder.devices import screen as D
-from lynx_recorder.main_window import MainWindow
-from lynx_recorder.settings import Settings
+from lynx_studio.devices import screen as D
+from lynx_studio.main_window import MainWindow
+from lynx_studio.settings import Settings
 
 
 def test_ip_validation():
@@ -162,7 +162,7 @@ def test_sbg_tile_from_rigd_status(qapp, xdg):
 
 def zed_usb(serial='32957407', speed=5000, ctrl='0000:00:14.0'):
     """This rig's ZED 2i: video on the USB 3 bus, HID (the serial) behind the internal hub, one physical port; plus a webcam."""
-    from lynx_recorder.system import usb
+    from lynx_studio.system import usb
     port = ('/sys/p/usb1-port1',)
     dev = lambda name, pid, ser, sp, path, ports, vendor='2b03', cls='00', pname='': usb.UsbDevice(
         name, vendor, pid, '', pname, ser, sp, 1, '', cls, 'usb1', ctrl, path, ports)
@@ -364,7 +364,7 @@ def test_sbg_pin_shows_pinned_port_and_no_button(qapp, xdg):
 
 
 def test_helper_serial_pin_validates_before_running(monkeypatch):
-    from lynx_recorder.system import helper
+    from lynx_studio.system import helper
     ran, got = [], []
     monkeypatch.setattr(helper, 'run', lambda args, done=None: ran.append(args))
     for role, tty in (('nobody', 'ttyUSB0'), ('sbg', 'ttyUSB0;id'), ('sbg', '../ttyUSB0'), ('sbg"', 'ttyUSB0'), ('sbg', 'ttyS0')):

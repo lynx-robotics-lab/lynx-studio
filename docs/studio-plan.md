@@ -31,7 +31,7 @@ screenshots and the page text.
 |---|---|
 | Scope | One app: the Recorder renamed Lynx Studio, Design beside Live / Sync / Replay / Calibrate |
 | Rename | Everything, with a bridge: repo `lynx-recorder` → `lynx-studio` (GitHub redirects), apt package `lynx-studio` + transitional `lynx-recorder`, command `lynx-recorder` kept as an alias, settings moved from the old config folder. Recordings and their format unchanged (Forge keeps reading them) |
-| Design tech | Qt WebEngine view + three.js, grown from the rig_design viewer's code; Python ↔ page over QWebChannel (files, catalogue, jobs) |
+| Design tech | Qt WebEngine view + three.js, grown from the rig_design viewer's code; Python ↔ page over QWebChannel (files, catalogue, jobs). **Changed during M1:** Design runs in a window and process of its own (`lynx-studio --design`, the Design ↗ tab), because Qt WebEngine's default GPU start crashed its process on this lab PC (it works with Chromium's Vulkan backend); a crash there must never take the recording window with it. It falls back to software rendering when the GPU start fails |
 | From rig_design | Occlusion coverage maps; camera views and pictures; real models (L200, sensor CAD, structure); optimizer + CAD / BOM |
 | From fovlab | Four views; parametric vehicles; drag-to-place with snapping, undo / redo, presets, import / export; display options, coverage gaps, metrics, first-use tips, shortcuts |
 | Vehicle CAD upload | glTF / GLB, STL / OBJ / PLY, STEP / IGES, FBX; guided alignment: units guessed from the size, forward / up guessed, shown against a 1 m grid and dimensions, fixed with axis buttons; ground and base_link (rear-axle centre) set by the user |

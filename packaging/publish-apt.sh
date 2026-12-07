@@ -18,8 +18,8 @@ W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 gpg --export "$KEY_UID" > "$W/lynx-recorder.gpg"
 
 for CODENAME in jammy noble; do
-  DEB="$PWD/dist/lynx-recorder_${VERSION}~${CODENAME}_amd64.deb"
-  ASSET="lynx-recorder_${VERSION}.${CODENAME}_amd64.deb"   # GitHub turns ~ into . in asset names
+  DEB="$PWD/dist/lynx-studio_${VERSION}~${CODENAME}_amd64.deb"
+  ASSET="lynx-studio_${VERSION}.${CODENAME}_amd64.deb"   # GitHub turns ~ into . in asset names
   [ -f "$DEB" ] || { echo "missing $DEB" >&2; exit 1; }
   have="$(gh api "repos/$REPO/releases/tags/v$VERSION" --jq ".assets[]|select(.name==\"$ASSET\").digest")"
   [ "$have" = "sha256:$(sha256sum "$DEB" | cut -d' ' -f1)" ] \
@@ -46,8 +46,8 @@ for CODENAME in jammy noble; do
   gpg --batch --yes --local-user "$KEY_UID" -abs -o "$R/Release.gpg" "$R/Release"
 
   gh release view "apt-$CODENAME" -R "$REPO" >/dev/null 2>&1 || gh release create "apt-$CODENAME" -R "$REPO" --prerelease \
-    --title "apt repository (Ubuntu $CODENAME)" --notes "apt index for Lynx Recorder and Lynx Forge on Ubuntu $CODENAME. Not a release: see the README's Install section."
+    --title "apt repository (Ubuntu $CODENAME)" --notes "apt index for Lynx Studio and Lynx Forge on Ubuntu $CODENAME. Not a release: see the README's Install section."
   gh release upload "apt-$CODENAME" -R "$REPO" --clobber \
     "$R/Packages" "$R/Packages.gz" "$R/Release" "$R/InRelease" "$R/Release.gpg" "$W/lynx-recorder.gpg"
-  echo "apt-$CODENAME -> lynx-recorder $VERSION${FORGE:+, lynx-forge $FORGE}"
+  echo "apt-$CODENAME -> lynx-studio $VERSION${FORGE:+, lynx-forge $FORGE}"
 done

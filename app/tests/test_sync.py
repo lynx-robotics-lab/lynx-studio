@@ -7,11 +7,11 @@ from types import SimpleNamespace
 
 from PySide6.QtWidgets import QApplication
 
-from lynx_recorder import system_checks as sc
-from lynx_recorder.main_window import MainWindow
-from lynx_recorder.settings import Settings
-from lynx_recorder.sync import screen as S
-from lynx_recorder.system import usb
+from lynx_studio import system_checks as sc
+from lynx_studio.main_window import MainWindow
+from lynx_studio.settings import Settings
+from lynx_studio.sync import screen as S
+from lynx_studio.system import usb
 
 IP_JSON = json.dumps([
     {'ifname': 'lo', 'flags': ['LOOPBACK', 'UP'], 'addr_info': [{'family': 'inet', 'local': '127.0.0.1', 'prefixlen': 8}]},

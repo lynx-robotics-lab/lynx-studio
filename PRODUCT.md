@@ -15,7 +15,7 @@ Linux desktop app (PySide6/Qt UI over a Rust core), Ubuntu 22.04 and 24.04, x86_
 
 ## Product Purpose
 
-Lynx Recorder records raw, time-synced data from a multi-sensor rig for later SLAM and odometry work. The rig is a Hesai Pandar40P and a Livox Mid-360 (with IMU), two ZED 2i stereo cameras and an SBG Ellipse-D. The app connects to the sensors and keeps their clocks synced, with the PC as PTP master. It calibrates the sensors against each other (lidar↔lidar, camera↔lidar), records raw packets to disk and replays recordings.
+Lynx Studio records raw, time-synced data from a multi-sensor rig for later SLAM and odometry work. The rig is a Hesai Pandar40P and a Livox Mid-360 (with IMU), two ZED 2i stereo cameras and an SBG Ellipse-D. The app connects to the sensors and keeps their clocks synced, with the PC as PTP master. It calibrates the sensors against each other (lidar↔lidar, camera↔lidar), records raw packets to disk and replays recordings.
 
 Success means the recordings are complete and correctly timestamped, and the user never touches a terminal or downloads vendor drivers.
 
@@ -55,7 +55,7 @@ It replaces hand-run ROS scripts with one app that owns the whole rig. Clock syn
 
 ## Brand Commitments
 
-- **Name and icons:** the name is Lynx Recorder, by Lynx Robotics Lab. The icons are `docs/brand/lynx-recorder-icon.svg` and `docs/brand/lynx-robotics-lab.svg`.
+- **Name and icons:** the name is Lynx Studio, by Lynx Robotics Lab. The icons are `docs/brand/lynx-studio-icon.svg` and `docs/brand/lynx-robotics-lab.svg`.
 - **Current look:** ZED-tools style, with flat Black and White themes, a light violet accent and Geist fonts.
   - The user says this look is **open to change**: a later redesign may replace it.
   - Rejected directions: a card dashboard (called "boring AI slop") and a lime accent.

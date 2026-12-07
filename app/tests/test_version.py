@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 
-from lynx_recorder import __version__
+from lynx_studio import __version__
 
 ROOT = Path(__file__).resolve().parents[2]
 

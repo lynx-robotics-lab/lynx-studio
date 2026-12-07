@@ -1,0 +1,5 @@
+#!/bin/sh
+# The old package's private Python environment: dpkg removed its files; what Python wrote at run time (.pyc) is left.
+set -e
+if [ "$1" = configure ] && [ -d /opt/lynx-recorder ]; then rm -rf /opt/lynx-recorder; fi
+exit 0

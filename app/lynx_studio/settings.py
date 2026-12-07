@@ -1,4 +1,4 @@
-"""User settings: `$XDG_CONFIG_HOME/lynx-recorder/settings.ini` (QSettings, INI format)."""
+"""User settings: `$XDG_CONFIG_HOME/lynx-studio/settings.ini` (QSettings, INI format)."""
 import json
 import logging
 import os
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, QStandardPaths
 
-ORG, APP = 'Lynx Robotics Lab', 'Lynx Recorder'
+ORG, APP = 'Lynx Robotics Lab', 'Lynx Studio'
 REPO = Path(__file__).resolve().parents[2]
 DEFAULTS = {
     'theme': 'Black',
@@ -42,19 +42,25 @@ def zed_python():
 
 
 def app_dir():
-    """The directory holding the `lynx_recorder` package (lynx-zed's PYTHONPATH)."""
+    """The directory holding the `lynx_studio` package (lynx-zed's PYTHONPATH)."""
     return str(Path(__file__).resolve().parents[1])
 
 
 def config_dir() -> Path:
-    """`~/.config/lynx-recorder` (honours XDG_CONFIG_HOME)."""
-    return Path(QStandardPaths.writableLocation(QStandardPaths.GenericConfigLocation)) / 'lynx-recorder'
+    """`~/.config/lynx-studio` (honours XDG_CONFIG_HOME). On the first start after the rename, the old
+    `~/.config/lynx-recorder` (settings, calibration) is copied there; the old folder is left as it was."""
+    base = Path(QStandardPaths.writableLocation(QStandardPaths.GenericConfigLocation))
+    new, old = base / 'lynx-studio', base / 'lynx-recorder'
+    if not new.exists() and old.is_dir():
+        import shutil
+        shutil.copytree(old, new)
+    return new
 
 
 def runtime_dir() -> Path:
-    """`$XDG_RUNTIME_DIR/lynx-recorder` (rigd status, pid and log files, the tap socket); created 0700."""
-    base = os.environ.get('XDG_RUNTIME_DIR') or f'/tmp/lynx-recorder-{os.getuid()}'
-    d = Path(base) / 'lynx-recorder'
+    """`$XDG_RUNTIME_DIR/lynx-studio` (rigd status, pid and log files, the tap socket); created 0700."""
+    base = os.environ.get('XDG_RUNTIME_DIR') or f'/tmp/lynx-studio-{os.getuid()}'
+    d = Path(base) / 'lynx-studio'
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     return d
 
@@ -124,6 +130,15 @@ class Settings:
     @keep_ptp.setter
     def keep_ptp(self, v):
         self._set('ptp/keep', bool(v))
+
+    @property
+    def watermark(self):
+        """The faint Lynx Studio mark in 3D views and exported pictures (default on)."""
+        return str(self.q.value('ui/watermark', True)).lower() != 'false'
+
+    @watermark.setter
+    def watermark(self, v):
+        self._set('ui/watermark', bool(v))
 
     @property
     def autostart_preview(self):

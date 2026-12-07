@@ -1,2 +1,0 @@
-"""Lynx Recorder desktop app."""
-__version__ = "0.4.8"

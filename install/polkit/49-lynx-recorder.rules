@@ -1,4 +1,4 @@
-// Members of lynx-recorder may run the helper without a password. Not limited to the local active session: GNOME and
+// Members of lynx-studio may run the helper without a password. Not limited to the local active session: GNOME and
 // the apps it launches run under user@<uid>.service, outside the logind session. The helper only runs fixed, validated actions.
 polkit.addRule(function(action, subject) {
     if (action.id == "com.lynxrobotics.recorder.helper" &&

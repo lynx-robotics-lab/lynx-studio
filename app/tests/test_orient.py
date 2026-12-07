@@ -4,7 +4,7 @@ import math
 import numpy as np
 import pytest
 
-from lynx_recorder.orient import VIEW, euler, project, quat_from_euler, quat_from_tilt, quat_to_R, tilt_from_accel
+from lynx_studio.orient import VIEW, euler, project, quat_from_euler, quat_from_tilt, quat_to_R, tilt_from_accel
 
 
 def test_tilt_from_known_gravity():
@@ -48,7 +48,7 @@ def test_project_is_orthogonal():
 
 
 def test_quality_panel_takes_status_and_imu(qapp):
-    from lynx_recorder.live.quality import QualityPanel
+    from lynx_studio.live.quality import QualityPanel
 
     q = QualityPanel()
     hz = {'hes': 10.0, 'liv': 10.0, 'imu': 200.0}
@@ -78,7 +78,7 @@ def test_quat_from_euler_round_trips():
 
 
 def test_quality_panel_sbg_row_and_marker(qapp):
-    from lynx_recorder.live.quality import QualityPanel
+    from lynx_studio.live.quality import QualityPanel
 
     q = QualityPanel()
     sbg = lambda crc, ref: {'connected': True, 'rates': {'IMU_SHORT': 10.0}, 'crc_errors': crc, 'bad_etx': 0, 'heading_referenced': ref,
@@ -94,7 +94,7 @@ def test_quality_panel_sbg_row_and_marker(qapp):
 
 
 def test_zed_quat_camera_frame_to_marker():
-    from lynx_recorder.live.quality import zed_quat
+    from lynx_studio.live.quality import zed_quat
 
     assert zed_quat((0, 0, 0, 1)) == (1, 0, 0, 0)  # level camera, level marker
     # nose up 20° in the camera frame (x right, y down, z forward) is a rotation of +20° about x (z towards -y, up)
@@ -107,7 +107,7 @@ def test_zed_quat_camera_frame_to_marker():
 
 
 def test_quality_panel_zed_rows_and_markers(qapp):
-    from lynx_recorder.live.quality import QualityPanel
+    from lynx_studio.live.quality import QualityPanel
 
     q = QualityPanel()
     q.show()
@@ -125,7 +125,7 @@ def test_quality_panel_zed_rows_and_markers(qapp):
 
 
 def test_yaw_text():
-    from lynx_recorder.orient import yaw_text
+    from lynx_studio.orient import yaw_text
 
     assert yaw_text('SBG', 8.14, 180.0, False) == 'Y +8.1° ±180° EKF'
     assert yaw_text('SBG', 8.14, 0.4, True) == 'Y +8.1° ±0.4° TRUE'
@@ -136,7 +136,7 @@ def test_yaw_text():
 
 
 def test_rel_yaw_integrates_the_vertical_gyro():
-    from lynx_recorder.orient import RelYaw
+    from lynx_studio.orient import RelYaw
 
     ry, rate = RelYaw(), math.radians(10)
     t = np.arange(600) * 5_000_000  # 3 s at 200 Hz, in two uneven chunks that overlap (the live window repeats samples)
@@ -154,7 +154,7 @@ def test_rel_yaw_integrates_the_vertical_gyro():
 
 
 def test_sbg_marker_axis_solid_only_with_a_valid_heading(qapp):
-    from lynx_recorder.live.quality import QualityPanel
+    from lynx_studio.live.quality import QualityPanel
 
     q = QualityPanel()
     sbg = lambda valid, std: {'connected': True, 'rates': {}, 'gnss': {}, 'heading_referenced': False,
@@ -167,7 +167,7 @@ def test_sbg_marker_axis_solid_only_with_a_valid_heading(qapp):
 
 
 def test_zed_marker_mag_or_relative_yaw(qapp):
-    from lynx_recorder.live.quality import QualityPanel
+    from lynx_studio.live.quality import QualityPanel
 
     q = QualityPanel()
     zed = lambda mag: {'state': 'running', 'fps': 30, 'dropped': 0, 'imu_hz': 400, 'imu_quat_xyzw': [0, 0, 0, 1], 'mag': mag}
@@ -182,7 +182,7 @@ def test_zed_marker_mag_or_relative_yaw(qapp):
 
 
 def test_livox_marker_yaw_resets_with_the_run(qapp):
-    from lynx_recorder.live.quality import QualityPanel
+    from lynx_studio.live.quality import QualityPanel
 
     q = QualityPanel()
     t = np.arange(200) * 5_000_000

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Runs INSIDE the build container (see build-deb.sh): builds rigd, rigpy and the venv, stages the package tree, runs dpkg-deb.
-# The venv is built at its final path /opt/lynx-recorder/venv (venvs are not relocatable) and copied into the stage.
+# The venv is built at its final path /opt/lynx-studio/venv (venvs are not relocatable) and copied into the stage.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 : "${CODENAME:?}" "${VERSION:?}"
-OPT=/opt/lynx-recorder
+OPT=/opt/lynx-studio
 STAGE=/stage
 SRC=/src
-PKG="lynx-recorder_${VERSION}~${CODENAME}_amd64"
+PKG="lynx-studio_${VERSION}~${CODENAME}_amd64"
 log() { printf '\n== %s\n' "$*"; }
 
 log "apt build tools"
@@ -53,8 +53,9 @@ cp -a "$OPT" "$STAGE/opt/"
 find "$STAGE/opt" -type f -name '*.so*' -perm /111 -exec chmod 0644 {} +   # shared objects need no exec bit
 find "$STAGE/opt" \( -name '.git*' -o -name '.hg*' \) -type f -delete
 I="install -o root -g root"
-$I -D -m 0755 install/lynx-recorder "$STAGE/usr/bin/lynx-recorder"
-$I -D -m 0644 install/lynx-recorder.desktop "$STAGE/usr/share/applications/lynx-recorder.desktop"
+$I -D -m 0755 install/lynx-studio "$STAGE/usr/bin/lynx-studio"
+ln -s lynx-studio "$STAGE/usr/bin/lynx-recorder"   # the command from before the rename
+$I -D -m 0644 install/lynx-studio.desktop "$STAGE/usr/share/applications/lynx-studio.desktop"
 $I -D -m 0755 install/helper/lynx-rig-helper "$STAGE/usr/libexec/lynx-recorder/lynx-rig-helper"
 $I -D -m 0644 install/polkit/com.lynxrobotics.recorder.policy "$STAGE/usr/share/polkit-1/actions/com.lynxrobotics.recorder.policy"
 $I -D -m 0644 install/linuxptp/lynx-ptp4l.conf "$STAGE/etc/linuxptp/lynx-ptp4l.conf"
@@ -75,43 +76,48 @@ case "$CODENAME" in
 esac
 
 # icons: scalable SVG plus PNGs rendered now, so every shell and icon theme finds a size
-ICON=docs/brand/lynx-recorder-icon.svg
-$I -D -m 0644 "$ICON" "$STAGE/usr/share/icons/hicolor/scalable/apps/lynx-recorder.svg"
+ICON=docs/brand/lynx-studio-icon.svg
+$I -D -m 0644 "$ICON" "$STAGE/usr/share/icons/hicolor/scalable/apps/lynx-studio.svg"
 for n in 16 24 32 48 64 128 256; do
   d="$STAGE/usr/share/icons/hicolor/${n}x${n}/apps"; install -d "$d"
-  rsvg-convert -w "$n" -h "$n" "$ICON" -o "$d/lynx-recorder.png"; chmod 0644 "$d/lynx-recorder.png"
+  rsvg-convert -w "$n" -h "$n" "$ICON" -o "$d/lynx-studio.png"; chmod 0644 "$d/lynx-studio.png"
 done
 
 # docs and man page (lintian wants copyright, a changelog and a man page for every command)
-DOC="$STAGE/usr/share/doc/lynx-recorder"; install -d "$DOC" "$STAGE/usr/share/man/man1"
-printf 'Copyright %s Lynx Robotics Lab\nProprietary: all rights reserved. The bundled Python packages in /opt/lynx-recorder/venv keep their own licences.\n' "$(date +%Y)" > "$DOC/copyright"
-printf 'lynx-recorder (%s~%s) %s; urgency=medium\n\n  * Release.\n\n -- Lynx Robotics Lab <noreply@lynxrobotics.invalid>  %s\n' \
+DOC="$STAGE/usr/share/doc/lynx-studio"; install -d "$DOC" "$STAGE/usr/share/man/man1"
+printf 'Copyright %s Lynx Robotics Lab\nProprietary: all rights reserved. The bundled Python packages in /opt/lynx-studio/venv keep their own licences.\n' "$(date +%Y)" > "$DOC/copyright"
+printf 'lynx-studio (%s~%s) %s; urgency=medium\n\n  * Release.\n\n -- Lynx Robotics Lab <noreply@lynxrobotics.invalid>  %s\n' \
   "$VERSION" "$CODENAME" "$CODENAME" "$(date -R)" | gzip -9n > "$DOC/changelog.gz"
-gzip -9n < packaging/lynx-recorder.1 > "$STAGE/usr/share/man/man1/lynx-recorder.1.gz"
-$I -D -m 0644 packaging/lintian-overrides "$STAGE/usr/share/lintian/overrides/lynx-recorder"
-chmod 0644 "$DOC"/* "$STAGE/usr/share/man/man1/lynx-recorder.1.gz"
+gzip -9n < packaging/lynx-studio.1 > "$STAGE/usr/share/man/man1/lynx-studio.1.gz"
+ln -s lynx-studio.1.gz "$STAGE/usr/share/man/man1/lynx-recorder.1.gz"
+$I -D -m 0644 packaging/lintian-overrides "$STAGE/usr/share/lintian/overrides/lynx-studio"
+chmod 0644 "$DOC"/* "$STAGE/usr/share/man/man1/lynx-studio.1.gz"
 
 log "control, maintainer scripts"
 LIBC="$(dpkg-query -W -f='${Version}' libc6 | sed 's/-.*//')"
 DEPS="libc6 (>= $LIBC), libgcc-s1, linuxptp, $DEPS_POLKIT, python3 (>= 3.10), libgl1, libegl1, $DEPS_GLIB, libfontconfig1, libdbus-1-3, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1, libgomp1"
 SIZE="$(du -sk --exclude=DEBIAN "$STAGE" | cut -f1)"
 cat > "$STAGE/DEBIAN/control" <<CTL
-Package: lynx-recorder
+Package: lynx-studio
 Version: ${VERSION}~${CODENAME}
 Architecture: amd64
+Provides: lynx-recorder
+Replaces: lynx-recorder (<< 1.0)
+Breaks: lynx-recorder (<< 1.0)
 Maintainer: Lynx Robotics Lab <noreply@lynxrobotics.invalid>
 Installed-Size: $SIZE
 Section: science
 Priority: optional
 Depends: $DEPS
-Description: record, replay and calibrate a Hesai + Livox lidar rig
- Lynx Recorder records raw, time-synced data from a Hesai Pandar40P and a
- Livox Mid-360 (with its IMU) for later SLAM and odometry work. It has a live
- fused point-cloud view, a replay viewer, Livox-to-Hesai self-calibration and a
- Sync tab that runs PTP (linuxptp) and fixes the rig network.
+Description: record, replay and calibrate a Hesai + Livox lidar rig, and design rigs
+ Lynx Studio (formerly Lynx Recorder) records raw, time-synced data from a
+ Hesai Pandar40P and a Livox Mid-360 (with its IMU) for later SLAM and odometry
+ work. It has a live fused point-cloud view, a replay viewer, Livox-to-Hesai
+ self-calibration, a Sync tab that runs PTP (linuxptp) and fixes the rig network,
+ and a Design workspace for planning a sensor rig on a vehicle.
  .
  The recorder (rigd) is a separate process, so a recording survives a UI crash.
- The package ships a private Python environment in /opt/lynx-recorder, a small
+ The package ships a private Python environment in /opt/lynx-studio, a small
  root helper run through polkit for PTP and network fixes, and a systemd
  template unit for ptp4l that is started by the app, never at boot.
 CTL
@@ -125,3 +131,26 @@ install -d /dist
 dpkg-deb --root-owner-group -Zxz -z3 --build "$STAGE" "/dist/$PKG.deb"
 chown "${HOST_UID:-0}:${HOST_GID:-0}" "/dist/$PKG.deb"
 ls -l "/dist/$PKG.deb"
+
+log "transitional lynx-recorder package (the name before the rename): apt upgrade moves installs to lynx-studio"
+T2=/stage-transitional; rm -rf "$T2"; install -d "$T2/DEBIAN" "$T2/usr/share/doc/lynx-recorder"
+printf 'Copyright %s Lynx Robotics Lab\nProprietary: all rights reserved.\n' "$(date +%Y)" > "$T2/usr/share/doc/lynx-recorder/copyright"
+printf 'lynx-recorder (1.0) %s; urgency=medium\n\n  * Renamed lynx-studio: this package only brings it in.\n\n -- Lynx Robotics Lab <noreply@lynxrobotics.invalid>  %s\n' \
+  "$CODENAME" "$(date -R)" | gzip -9n > "$T2/usr/share/doc/lynx-recorder/changelog.gz"
+chmod 0644 "$T2"/usr/share/doc/lynx-recorder/*
+cat > "$T2/DEBIAN/control" <<CTL
+Package: lynx-recorder
+Version: 1.0
+Architecture: all
+Maintainer: Lynx Robotics Lab <noreply@lynxrobotics.invalid>
+Section: oldlibs
+Priority: optional
+Depends: lynx-studio (>= ${VERSION}~${CODENAME})
+Description: transitional package: Lynx Recorder is now Lynx Studio
+ This package only brings in lynx-studio and can be removed afterwards.
+CTL
+install -m 0755 packaging/debian/transitional-postinst "$T2/DEBIAN/postinst"
+( cd "$T2" && find . -path ./DEBIAN -prune -o -type f -print | sed 's#^\./##' | sort | xargs -d '\n' md5sum > DEBIAN/md5sums )
+find "$T2" -type d -exec chmod 0755 {} +
+dpkg-deb --root-owner-group -Zxz -z3 --build "$T2" "/dist/lynx-recorder_1.0~${CODENAME}_all.deb"
+chown "${HOST_UID:-0}:${HOST_GID:-0}" "/dist/lynx-recorder_1.0~${CODENAME}_all.deb"

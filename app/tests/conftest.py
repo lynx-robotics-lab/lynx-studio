@@ -23,7 +23,7 @@ def no_lidar_traffic(monkeypatch):
     """`system_checks` probes (ping, HTTP) say "unreachable" for the rig subnet, and any socket connect or send there raises."""
     import socket
 
-    from lynx_recorder import system_checks as sc
+    from lynx_studio import system_checks as sc
 
     def hit(addr):
         if isinstance(addr, tuple) and str(addr[0]).startswith(RIG_NET):
@@ -38,7 +38,7 @@ def no_lidar_traffic(monkeypatch):
     if "LYNX_RIGD_EXTRA_ARGS" not in os.environ:  # a rigd started without a replay would talk to the lidars: this makes it refuse to start
         monkeypatch.setenv("LYNX_RIGD_EXTRA_ARGS", "--no-hesai --no-livox --no-sbg")  # nor the SBG on this PC's USB
     monkeypatch.setattr(sc, "usb_scan", lambda: sc.usb.Scan([], []))
-    from lynx_recorder.devices import screen as devices_screen  # nor the ZED on this PC: no SDK probe, no USB scan
+    from lynx_studio.devices import screen as devices_screen  # nor the ZED on this PC: no SDK probe, no USB scan
     monkeypatch.setattr(devices_screen, "scan_cameras", lambda: {"sdk": True, "cameras": [], "usb": sc.usb.Scan([], []), "error": None})  # this PC's serial ports (an SBG) add no Sync checks
     monkeypatch.setattr(sc, "RIG_NIC_FILE", "/nonexistent/rig-nic")  # this PC's installed rig-nic must not pick the NIC
     monkeypatch.delenv("LYNX_HELPER", raising=False)  # tests that want a helper set a fake one; the real one is never used
@@ -95,7 +95,7 @@ def qapp():
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from PySide6.QtWidgets import QApplication
 
-    from lynx_recorder import fonts
+    from lynx_studio import fonts
 
     app = QApplication.instance() or QApplication([])
     fonts.load()
@@ -108,7 +108,7 @@ def xdg(tmp_path, monkeypatch) -> pathlib.Path:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     (tmp_path / "run").mkdir(mode=0o700)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
-    from lynx_recorder import settings
+    from lynx_studio import settings
 
     (tmp_path / "LidarRecordings").mkdir()  # default root: never this PC's real recordings
     monkeypatch.setitem(settings.DEFAULTS, "recordings_root", str(tmp_path / "LidarRecordings"))
@@ -118,6 +118,6 @@ def xdg(tmp_path, monkeypatch) -> pathlib.Path:
 @pytest.fixture(autouse=True)
 def no_import(monkeypatch, tmp_path):
     """Never pick up this PC's real hesai_livox/extrinsic.json."""
-    from lynx_recorder import calibration
+    from lynx_studio import calibration
 
     monkeypatch.setattr(calibration, "HESAI_LIVOX", tmp_path / "absent" / "extrinsic.json")

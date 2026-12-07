@@ -27,13 +27,13 @@ SNAPS = 3  # depth snapshots per view, median-combined
 SNAP_TIMEOUT_S = 8.0
 LIDAR_S = 3.0  # lidar accumulated per view (the Livox pattern fills in over ~3 s)
 MIN_LIDAR = 5000
-KEEP_VIEWS = 10  # captured views kept on disk (~/.cache/lynx-recorder/scene) for a later look
+KEEP_VIEWS = 10  # captured views kept on disk (~/.cache/lynx-studio/scene) for a later look
 
 
 def save_view(serial, v):
-    """The view as a compressed npz in ~/.cache/lynx-recorder/scene (the newest KEEP_VIEWS kept): depth, K, lidar
+    """The view as a compressed npz in ~/.cache/lynx-studio/scene (the newest KEEP_VIEWS kept): depth, K, lidar
     (float32, Livox frame), image, the board pose if seen. Best effort: a full disk only loses the copy."""
-    d = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'lynx-recorder' / 'scene'
+    d = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'lynx-studio' / 'scene'
     try:
         d.mkdir(parents=True, exist_ok=True)
         b = v['board']

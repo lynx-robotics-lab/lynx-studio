@@ -5,8 +5,8 @@ import stat
 import numpy as np
 import pytest
 
-from lynx_recorder.zed import capture as cap
-from lynx_recorder.zed import probe, shm
+from lynx_studio.zed import capture as cap
+from lynx_studio.zed import probe, shm
 
 
 def test_frame_payload_roundtrip():

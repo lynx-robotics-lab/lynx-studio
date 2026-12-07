@@ -3,7 +3,7 @@
 Ellipse fw 3.x applies output-rate changes only after a settings save and reboot, so rigd (which never writes flash)
 cannot raise the rates itself. This runs only on the user's explicit request, with rigd stopped (it needs the port).
 Uses the sbgECom REST-over-serial commands (class 0x10: API_POST 47, API_GET 48), see docs/spikes/2026-11-29-sbgecom.md.
-Run: python -m lynx_recorder.sbg_config [/dev/ttyUSB0] [baud]   -> prints one JSON line {"ok":..,"detail":..}
+Run: python -m lynx_studio.sbg_config [/dev/ttyUSB0] [baud]   -> prints one JSON line {"ok":..,"detail":..}
 """
 import json
 import os

@@ -1,6 +1,7 @@
 """Main window: header, text tabs, screen stack, footer. Rebuilt from scratch on theme change."""
 import os
 import shutil
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, QUrl
@@ -8,7 +9,7 @@ from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMenu,
                                QMessageBox, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
-from . import __version__, theme
+from . import __version__, brand, theme
 from .calib.screen import CalibScreen
 from .devices.screen import DevicesScreen
 from .live.rigd_client import RigdClient
@@ -18,6 +19,7 @@ from .replay.library import Library
 from .replay.screen import ReplayScreen
 from .system.helper import Ptp
 from .sync.screen import SyncScreen
+from .settings import runtime_dir
 from .theme import T
 from .icons import brand_pixmap, icon
 from .widgets import H, L, ThemeSwitch, fbtn, ibtn, panel
@@ -53,7 +55,7 @@ class MainWindow(QMainWindow):
     def __init__(self, settings):
         super().__init__()
         self.settings = settings
-        self.setWindowTitle('Lynx Recorder')
+        self.setWindowTitle('Lynx Studio')
         avail = self.screen().availableGeometry()
         self.resize(min(1600, avail.width()), min(960, avail.height()))
         self.cur = 0
@@ -68,6 +70,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence('Ctrl+R'), self, self.record_key)  # on the window, so a theme rebuild keeps one of each
         for i in range(len(TABS)):
             QShortcut(QKeySequence(f'Ctrl+{i + 1}'), self, lambda i=i: self.go(i))
+        QShortcut(QKeySequence(f'Ctrl+{len(TABS) + 1}'), self, lambda: self.open_design())
         # ponytail: disk_usage runs on the GUI thread; a hung network mount would stall it. Move to a
         # worker if recordings ever live on NFS/SMB. U4 may also feed this from rigd status.
         self.disk_timer = QTimer(self, interval=5000, timeout=self.refresh_disk)
@@ -97,7 +100,7 @@ class MainWindow(QMainWindow):
         self.status.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)  # a pill in the middle of the header, not its full height
         self.disk = L('', 'meta')
         self.refresh_disk()
-        hd.setLayout(H(mark, L('Lynx Recorder', 'word'), QWidget(), self.status, None, self.disk, QWidget(), modes, gear,
+        hd.setLayout(H(mark, L('Lynx Studio', 'word'), QWidget(), self.status, None, self.disk, QWidget(), modes, gear,
                        spacing=12, margins=(20, 0, 18, 0)))
         outer.addWidget(hd)
 
@@ -116,6 +119,12 @@ class MainWindow(QMainWindow):
             self.group.addButton(b, i)
             th.addWidget(b)
             self.stack.addWidget(make(self))
+        self.design = getattr(self, 'design', None)  # the process outlives a theme rebuild of this window
+        self.design_b = QPushButton('Design ↗')
+        self.design_b.setObjectName('tab')
+        self.design_b.setToolTip('Plan a sensor rig on a vehicle: fields of view, coverage, blind spots (a window of its own, Ctrl+6)')
+        self.design_b.clicked.connect(lambda: self.open_design())
+        th.addWidget(self.design_b)
         th.addStretch(1)
         outer.addWidget(tabs)
         outer.addWidget(self.stack, 1)
@@ -128,7 +137,7 @@ class MainWindow(QMainWindow):
         self.open_btn.clicked.connect(self.open_recordings)
         self.rec_btn = fbtn('circle-dot', 'RECORD', '')
         self.rec_btn.clicked.connect(lambda: self.stack.widget(0).toggle_record())  # the Live screen owns the name and rigd call
-        ft.setLayout(H(self.open_btn, self.rec_btn, QWidget(), self.rates, None, L(f'LYNX RECORDER   ·   V{__version__}', 'meta'),
+        ft.setLayout(H(self.open_btn, self.rec_btn, QWidget(), self.rates, None, L(f'LYNX STUDIO   ·   V{__version__}', 'meta'),
                        spacing=12, margins=(10, 0, 20, 0)))
         outer.addWidget(ft)
         self.group.idClicked.connect(self.go)
@@ -195,8 +204,47 @@ class MainWindow(QMainWindow):
         keep.setCheckable(True)
         keep.setChecked(self.settings.keep_ptp)
         keep.toggled.connect(lambda on: setattr(self.settings, 'keep_ptp', on))
+        wm = m.addAction('Show the Lynx Studio watermark in 3D views')
+        wm.setCheckable(True)
+        wm.setChecked(brand.ENABLED)
+        wm.toggled.connect(self.set_watermark)
         m.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
         m.deleteLater()
+
+    def open_design(self, software=False):
+        """The Design workspace, in a process of its own: a GPU start-up failure there cannot take this window (or a
+        recording) with it. If it dies within 25 s, it is started once more with software rendering."""
+        if self.design is not None and self.design.poll() is None:
+            self.status_note('Design is already open')
+            return
+        import subprocess
+        import time
+        log = open(runtime_dir() / 'design.log', 'ab')
+        self.design = subprocess.Popen([sys.executable, '-m', 'lynx_studio', '--design', *(['--software'] if software else [])],
+                                       stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+        t0 = time.monotonic()
+
+        def watch():
+            if self.design is None:
+                return
+            rc = self.design.poll()
+            if rc is None:
+                if time.monotonic() - t0 < 25:
+                    QTimer.singleShot(1000, watch)
+                return
+            if rc != 0 and not software and time.monotonic() - t0 < 25:
+                self.status_note('Design: the GPU start failed, opening it with software rendering')
+                self.open_design(software=True)
+        QTimer.singleShot(1000, watch)
+
+    def status_note(self, text):
+        from PySide6.QtWidgets import QToolTip
+        QToolTip.showText(self.design_b.mapToGlobal(self.design_b.rect().bottomLeft()), text, self.design_b)
+
+    def set_watermark(self, on):
+        brand.ENABLED = self.settings.watermark = on
+        for w in QApplication.allWidgets():  # repaint every 3D view
+            w.update()
 
     def pick_root(self):
         d = QFileDialog.getExistingDirectory(self, 'Recordings folder', self.settings.recordings_root)
@@ -209,7 +257,7 @@ class MainWindow(QMainWindow):
     def ask_quit(self):
         """'keep' | 'stop' | 'cancel': what to do with a recording in progress when the app closes."""
         b = QMessageBox(self)
-        b.setWindowTitle('Lynx Recorder')
+        b.setWindowTitle('Lynx Studio')
         b.setText('Recording in progress')
         keep = b.addButton('Keep recording in background', QMessageBox.AcceptRole)
         stop = b.addButton('Stop recording', QMessageBox.DestructiveRole)

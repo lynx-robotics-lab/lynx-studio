@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lynx Recorder dev setup: app/.venv with PySide6 + rigpy, and release builds of rigd and rig-tools.
+# Lynx Studio dev setup: app/.venv with PySide6 + rigpy, and release builds of rigd and rig-tools.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
@@ -25,8 +25,8 @@ cargo build --release --manifest-path core/Cargo.toml -p rigd -p rig-tools
 cat <<MSG
 
 Done. Run:
-  app/.venv/bin/lynx-recorder                     # the app
+  app/.venv/bin/lynx-studio                     # the app
   app/.venv/bin/pytest app/tests                  # tests
-  app/.venv/bin/python -m lynx_recorder --shots DIR   # PNG of every tab in both modes
+  app/.venv/bin/python -m lynx_studio --shots DIR   # PNG of every tab in both modes
                                                   # (needs DISPLAY; in CI: xvfb-run -a ...)
 MSG

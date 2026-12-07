@@ -11,10 +11,10 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
 
-from lynx_recorder import calibration, main_window as main_window_mod, theme
-from lynx_recorder.main_window import MainWindow
-from lynx_recorder.replay import library, player as P
-from lynx_recorder.settings import Settings
+from lynx_studio import calibration, main_window as main_window_mod, theme
+from lynx_studio.main_window import MainWindow
+from lynx_studio.replay import library, player as P
+from lynx_studio.settings import Settings
 
 EXTR = {'x': 0.1, 'y': -0.2, 'z': 0.3, 'roll': 0.01, 'pitch': -0.02, 'yaw': 1.37}
 
@@ -277,7 +277,7 @@ def test_calibration_store(xdg, tmp_path, monkeypatch):
     assert (m['source'], m['fitness_ref'], m['rmse_ref']) == ('imported', 0.48, 0.05) and m['file_mtime'].endswith('Z')
     time.sleep(0.002)
     new = calibration.save_new({**EXTR, 'yaw': 1.4}, {'rmse': 0.04})
-    cfg = xdg / 'lynx-recorder'
+    cfg = xdg / 'lynx-studio'
     assert json.loads((cfg / 'calibration.json').read_text()) == new == calibration.load_latest()
     assert [h['yaw'] for h in calibration.history()] == [1.4, 1.37]
     assert not list(cfg.rglob('*.tmp'))

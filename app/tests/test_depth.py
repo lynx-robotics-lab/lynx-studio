@@ -9,11 +9,11 @@ import cv2
 import numpy as np
 import pytest
 
-from lynx_recorder.live import cameras as C
-from lynx_recorder.settings import Settings
-from lynx_recorder.zed import capture as cap
-from lynx_recorder.zed import depth as D
-from lynx_recorder.zed import shm
+from lynx_studio.live import cameras as C
+from lynx_studio.settings import Settings
+from lynx_studio.zed import capture as cap
+from lynx_studio.zed import depth as D
+from lynx_studio.zed import shm
 
 K = np.array([[100.0, 0, 50], [0, 100.0, 40], [0, 0, 1]])
 INTR = {'fx': 200.0, 'fy': 200.0, 'cx': 100.0, 'cy': 80.0, 'width': 200, 'height': 160}  # K at half size

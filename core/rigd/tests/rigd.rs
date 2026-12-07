@@ -795,13 +795,13 @@ fn second_rigd_does_not_clobber_live_status() {
 
 // ---------------------------------------------------------------- ZED children (a fake lynx-zed, no camera)
 
-/// Stands in for `python3 -m lynx_recorder.zed.capture`: writes its status where lynx-zed does (with its argv and
+/// Stands in for `python3 -m lynx_studio.zed.capture`: writes its status where lynx-zed does (with its argv and
 /// PYTHONPATH), copies `$FAKE_ZED_SRC/zed_{imu,frame}.rpk` into `--out` as `<name>_*.rpk` plus a `<name>.svo2` when
 /// recording, exits 1 after `$FAKE_ZED_EXIT_AFTER` s, and 0 with state `stopped` on SIGTERM.
 const FAKE_ZED: &str = r#"#!/usr/bin/env python3
 import json, os, shutil, signal, sys, time
 a = sys.argv[1:]
-assert a[:2] == ['-m', 'lynx_recorder.zed.capture'], a
+assert a[:2] == ['-m', 'lynx_studio.zed.capture'], a
 opt = lambda k: a[a.index(k) + 1] if k in a else None
 serial, name, out = opt('--serial'), opt('--name'), opt('--out')
 run = f'/run/user/{os.getuid()}'

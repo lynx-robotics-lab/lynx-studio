@@ -1,4 +1,4 @@
-# Lynx Recorder: design
+# Lynx Studio: design
 
 Status: draft for approval, 2026-11-25. Approved UI look: `docs/ui-spec/` (run `preview2.py`; screenshots in `screens/`).
 
@@ -59,7 +59,7 @@ What matters most: recordings are complete and correctly timestamped, the user n
                         │  writes session folders (append-only)
                         │  serves live frames + status over a local socket / shared memory
                         ▼
-   lynx_recorder (Python, PySide6 UI) ◀── rigpy (Rust core as a Python module: decode, read, fuse)
+   lynx_studio (Python, PySide6 UI) ◀── rigpy (Rust core as a Python module: decode, read, fuse)
         │                                   ▲
         └── calibration, export tools (Python, open3d, numpy) ──┘
    rig-helper (small root helper, polkit-gated): ptp4l control, network alias, rmem_max / wmem_max
@@ -110,32 +110,32 @@ Every number has a real source: Hesai offset from the CGI, Livox shows "synced/u
 
 ## 8. Calibration
 
-The existing `hesai_livox/calibrate.py` approach, moved into the app: 1 s of Hesai and 3 s of Livox, cropped to the shared −10°…+18° band, multi-start GICP, scored at 10 cm. Results go to `~/.config/lynx-recorder/calibrations/` with history. Fine-tune offers manual nudge controls.
+The existing `hesai_livox/calibrate.py` approach, moved into the app: 1 s of Hesai and 3 s of Livox, cropped to the shared −10°…+18° band, multi-start GICP, scored at 10 cm. Results go to `~/.config/lynx-studio/calibrations/` with history. Fine-tune offers manual nudge controls.
 
 ## 9. Install and privileges
 
-Lynx Recorder installs from a `.deb` per Ubuntu release (`sudo apt install ./lynx-recorder_<version>~<jammy|noble>_amd64.deb`), built by `packaging/build-deb.sh` in a clean container of that release so the venv matches its Python. `install.sh` / `uninstall.sh` stay as a developer fallback that builds from source into the same locations.
+Lynx Studio installs from a `.deb` per Ubuntu release (`sudo apt install ./lynx-studio_<version>~<jammy|noble>_amd64.deb`), built by `packaging/build-deb.sh` in a clean container of that release so the venv matches its Python. `install.sh` / `uninstall.sh` stay as a developer fallback that builds from source into the same locations.
 
 The package contains:
-- `/opt/lynx-recorder`: the venv (PySide6-Essentials pinned per Python from `app/requirements-py31x.lock`, numpy, scipy, open3d, the `rigpy` wheel, the app) and the `rigd` / `rig-dump` / `rig-pcap2rec` binaries;
-- `/usr/bin/lynx-recorder`, the desktop entry and the hicolor icons (SVG plus 16 to 256 px PNGs);
+- `/opt/lynx-studio`: the venv (PySide6-Essentials pinned per Python from `app/requirements-py31x.lock`, numpy, scipy, open3d, the `rigpy` wheel, the app) and the `rigd` / `rig-dump` / `rig-pcap2rec` binaries;
+- `/usr/bin/lynx-studio`, the desktop entry and the hicolor icons (SVG plus 16 to 256 px PNGs);
 - `/usr/libexec/lynx-recorder/lynx-rig-helper` and a polkit action (`exec.path` = that file) with a rule for the `lynx-recorder` group: a `.pkla` on 22.04 (polkit 0.105), a `.rules` file on 24.04;
 - a `lynx-ptp4l@.service` template with software timestamping, **not enabled at boot** (see PTP lifecycle below), and a linuxptp config.
 
-`postinst` creates the group and adds `$SUDO_USER` (apt run through sudo keeps it). It does **not** configure the rig NIC, its IP or the socket buffers: the Sync tab's Fix buttons run `net ensure`, `sysctl rmem`, `sysctl wmem` (the preview tap's send buffer) and `ptp start` through the helper. `/etc/lynx-recorder/rig-nic` is an optional pin: the helper accepts any physical NIC without it. `purge` removes the group and `/etc/lynx-recorder`; user data (`~/.config/lynx-recorder`, recordings) is never touched.
+`postinst` creates the group and adds `$SUDO_USER` (apt run through sudo keeps it). It does **not** configure the rig NIC, its IP or the socket buffers: the Sync tab's Fix buttons run `net ensure`, `sysctl rmem`, `sysctl wmem` (the preview tap's send buffer) and `ptp start` through the helper. `/etc/lynx-recorder/rig-nic` is an optional pin: the helper accepts any physical NIC without it. `purge` removes the group and `/etc/lynx-recorder`; user data (`~/.config/lynx-studio`, recordings) is never touched.
 
-`packaging/test-deb.sh` installs the package in a clean container (dependencies must resolve), runs `lynx-recorder --self-test`, checks `remove` and `purge` leave nothing behind, and runs lintian. Real-lidar testing is the user's.
+`packaging/test-deb.sh` installs the package in a clean container (dependencies must resolve), runs `lynx-studio --self-test`, checks `remove` and `purge` leave nothing behind, and runs lintian. Real-lidar testing is the user's.
 
 ### PTP lifecycle (decided 2026-11-25)
 
-`ptp4l` runs only while Lynx Recorder needs it, not permanently. On this PC the rig shares its network card with the office LAN (172.19.23.x), so a permanent grandmaster would also announce itself on that network.
+`ptp4l` runs only while Lynx Studio needs it, not permanently. On this PC the rig shares its network card with the office LAN (172.19.23.x), so a permanent grandmaster would also announce itself on that network.
 
 - **App opens:** the app starts `ptp4l@<nic>` through `rig-helper`, with no password. The Sync tab and the top bar show "Waiting for PTP lock" until the Hesai is locked and the Livox is synced. That takes about 20–30 s on this rig.
 - **Recording before lock:** Record stays available but warns: "Lidars are not synced yet; timestamps will be marked unsynced". Records are honestly flagged, per the sync rules in `docs/recording-format.md`.
 - **App closes:** the app stops `ptp4l` unless "Keep PTP running after closing" is on. The lidars drift in holdover, which is harmless while nothing records. `rigd` reports it honestly if a recording ever runs without a master: the Hesai reports "Frozen", and the Livox is marked unsynced once its clock is more than 10 ms off the PC.
 - **App crashes:** `ptp4l` is a system service, so it keeps running, and the next launch reuses it. A running `rigd` is never left without a clock because of a UI crash.
 - **Setting "Keep PTP running after closing"** (off by default): for using the ROS tools or PandarView with synced timestamps outside the app.
-- **Already running:** if `ptp4l` was started some other way (by hand or by another tool), the app uses it, shows "PTP started outside Lynx Recorder", and doesn't stop it on close.
+- **Already running:** if `ptp4l` was started some other way (by hand or by another tool), the app uses it, shows "PTP started outside Lynx Studio", and doesn't stop it on close.
 - **Future GPS + PPS master:** the same lifecycle applies to the GPS time chain (`gpsd`/`chrony` plus `ptp4l`).
 
 ## 10. Verification

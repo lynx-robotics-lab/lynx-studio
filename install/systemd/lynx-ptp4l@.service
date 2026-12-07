@@ -1,5 +1,5 @@
 [Unit]
-Description=Lynx Recorder PTP grandmaster on %i
+Description=Lynx Studio PTP grandmaster on %i
 After=network-online.target
 Wants=network-online.target
 

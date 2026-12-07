@@ -4,9 +4,9 @@ import configparser
 from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QApplication, QButtonGroup, QLabel, QMenu, QPushButton
 
-from lynx_recorder import theme
-from lynx_recorder.main_window import MainWindow
-from lynx_recorder.settings import Settings
+from lynx_studio import theme
+from lynx_studio.main_window import MainWindow
+from lynx_studio.settings import Settings
 
 TAB_NAMES = ['Live', 'Replay', 'Calibrate', 'Sync', 'Devices']
 
@@ -22,7 +22,7 @@ def test_window_builds_in_both_modes(qapp, xdg):
         assert tab_names(win) == TAB_NAMES
         assert win.stack.count() == 5
         assert f"#header {{ background: {theme.MODES[mode]['void']}; }}" in qapp.styleSheet()
-        assert win.windowTitle() == 'Lynx Recorder'
+        assert win.windowTitle() == 'Lynx Studio'
         assert win.grab().width() > 0
     win.close()
 
@@ -46,7 +46,7 @@ def test_theme_toggle_persists_and_keeps_tab(qapp, xdg):
     win.theme_switch.click()
     win.close()
     ini = configparser.ConfigParser()
-    ini.read(xdg / 'lynx-recorder' / 'settings.ini')  # on disk, not just QSettings' in-process cache
+    ini.read(xdg / 'lynx-studio' / 'settings.ini')  # on disk, not just QSettings' in-process cache
     assert ini['General']['theme'] == 'White'
     again = MainWindow(Settings())
     assert again.mode == 'White' and theme.T['void'] == '#ffffff'
@@ -148,7 +148,7 @@ def test_window_fits_screen(qapp, xdg):
 
 
 def test_shots_never_save_theme(qapp, xdg, tmp_path, monkeypatch):
-    import lynx_recorder.__main__ as m
+    import lynx_studio.__main__ as m
     seen = []
     monkeypatch.setattr(m, 'grab', lambda win: (seen.append(Settings().theme), win.grab())[1])
     win = MainWindow(Settings())
@@ -160,11 +160,11 @@ def test_shots_never_save_theme(qapp, xdg, tmp_path, monkeypatch):
 def test_unwritable_settings_warn(xdg, caplog):
     s = Settings()
     s.theme = 'Black'
-    (xdg / 'lynx-recorder').chmod(0o500)
+    (xdg / 'lynx-studio').chmod(0o500)
     try:
         s.theme = 'White'
     finally:
-        (xdg / 'lynx-recorder').chmod(0o700)
+        (xdg / 'lynx-studio').chmod(0o700)
     assert 'could not save settings' in caplog.text
 
 
@@ -193,8 +193,8 @@ def test_all_buttons_styled(qapp, xdg):
 def test_widget_helpers_smoke(qapp):
     from PySide6.QtGui import QColor, QImage, QPainter, QPen
 
-    from lynx_recorder.icons import icon, swatch
-    from lynx_recorder.widgets import div, polyline, readout, toggles
+    from lynx_studio.icons import icon, swatch
+    from lynx_studio.widgets import div, polyline, readout, toggles
 
     hit = []
     t = toggles(['A', 'B', 'C'], 1, hit.append, disabled=(2,))
@@ -213,9 +213,9 @@ def test_widget_helpers_smoke(qapp):
 
 
 def test_brand_icon_renders_and_matches_the_brand_master(qapp, xdg):
-    from lynx_recorder.icons import BRAND, app_icon, brand_pixmap
-    from lynx_recorder.settings import REPO
-    master = REPO / 'docs/brand/lynx-recorder-icon.svg'
+    from lynx_studio.icons import BRAND, app_icon, brand_pixmap
+    from lynx_studio.settings import REPO
+    master = REPO / 'docs/brand/lynx-studio-icon.svg'
     assert not master.exists() or master.read_bytes() == BRAND.read_bytes()  # the packaged copy is not stale
     img = brand_pixmap(22).toImage()
     assert img.width() == 44 and img.pixelColor(22, 4).alpha() == 255 and img.pixelColor(0, 0).alpha() == 0  # violet tile, rounded corner

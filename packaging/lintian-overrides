@@ -1,20 +1,20 @@
 # The package is deliberately a private virtualenv in /opt (PySide6, open3d, numpy, scipy ... as pip wheels, built per Ubuntu
 # release) so it does not depend on distribution Python packages. These tags describe that third-party content, not our files.
-lynx-recorder: dir-or-file-in-opt
-lynx-recorder: package-installs-python-pycache-dir
-lynx-recorder: unstripped-binary-or-object
-lynx-recorder: embedded-library
-lynx-recorder: custom-library-search-path
-lynx-recorder: wrong-path-for-interpreter
-lynx-recorder: executable-not-elf-or-script
-lynx-recorder: script-not-executable
-lynx-recorder: unusual-interpreter
-lynx-recorder: missing-dep-for-interpreter
-lynx-recorder: duplicate-font-file
-lynx-recorder: broken-gz
-lynx-recorder: shared-library-lacks-prerequisites
-lynx-recorder: library-not-linked-against-libc
-lynx-recorder: privacy-breach-generic
-lynx-recorder: national-encoding
+lynx-studio: dir-or-file-in-opt
+lynx-studio: package-installs-python-pycache-dir
+lynx-studio: unstripped-binary-or-object
+lynx-studio: embedded-library
+lynx-studio: custom-library-search-path
+lynx-studio: wrong-path-for-interpreter
+lynx-studio: executable-not-elf-or-script
+lynx-studio: script-not-executable
+lynx-studio: unusual-interpreter
+lynx-studio: missing-dep-for-interpreter
+lynx-studio: duplicate-font-file
+lynx-studio: broken-gz
+lynx-studio: shared-library-lacks-prerequisites
+lynx-studio: library-not-linked-against-libc
+lynx-studio: privacy-breach-generic
+lynx-studio: national-encoding
 # prerm only stops running lynx-ptp4l@<nic> template-instance units (deb-systemd-invoke cannot name wildcards)
-lynx-recorder: maintainer-script-calls-systemctl
+lynx-studio: maintainer-script-calls-systemctl

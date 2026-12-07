@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Lynx Recorder
+Name=Lynx Studio
 Comment=Record, replay and calibrate the Hesai + Livox lidar rig
-Exec=lynx-recorder
-Icon=lynx-recorder
+Exec=lynx-studio
+Icon=lynx-studio
 Terminal=false
 Categories=Science;Utility;
-StartupWMClass=lynx-recorder
+StartupWMClass=lynx-studio

@@ -17,7 +17,7 @@ All integers are little-endian. "Host ns" means host `CLOCK_REALTIME` in nanosec
   <stream>.idx           frame index cache, rebuilt from the .rpk when missing or stale
   hesai_correction.dat   Hesai angle-correction CSV read from the lidar over PTC at start
   hesai_lidar_config.json  Hesai CGI lidar_config at start
-  calibration.json       copy of `$XDG_CONFIG_HOME/lynx-recorder/calibration.json` (default `~/.config/lynx-recorder/`), or `null`
+  calibration.json       copy of `$XDG_CONFIG_HOME/lynx-studio/calibration.json` (default `~/.config/lynx-studio/`), or `null`
   events.jsonl           one JSON event per line
 ```
 
@@ -31,7 +31,7 @@ Streams (`rig_rec::STREAMS`, the single source for names, kinds and ports):
 
 ZED cameras (`rigd --zed SERIAL:RES:FPS`) are recorded by their own `lynx-zed` process into the same folder:
 `zed_<serial>.svo2` (H.265 images), `zed_<serial>_imu.rpk` (kind 5) and `zed_<serial>_frame.rpk` (kind 6),
-payloads as in `app/lynx_recorder/zed/capture.py`. They are not in `rig_rec::STREAMS`: rigd lists them in
+payloads as in `app/lynx_studio/zed/capture.py`. They are not in `rig_rec::STREAMS`: rigd lists them in
 `streams` at finish (only files that exist and open), and adds a `sensors` entry `zed_<serial>` whose `streams`
 are those names and whose `settings` hold `serial`, `resolution`, `fps`, `svo2` (first file), `svo2_parts` and
 `final_status`. A camera process restarted during a recording writes `zed_<serial>_r<n>` files, all listed.

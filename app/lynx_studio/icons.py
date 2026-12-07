@@ -32,11 +32,11 @@ def swatch(hexc, size=10):
     return QIcon(pm)
 
 
-BRAND = Path(__file__).parent / 'assets' / 'lynx-recorder-icon.svg'  # copy of docs/brand/lynx-recorder-icon.svg
+BRAND = Path(__file__).parent / 'assets' / 'lynx-studio-icon.svg'  # copy of docs/brand/lynx-studio-icon.svg
 
 
 def brand_pixmap(size):
-    """The Lynx Recorder app icon (lynx head on violet) at `size` px, at 2x for HiDPI."""
+    """The Lynx Studio app icon (lynx head on violet) at `size` px, at 2x for HiDPI."""
     pm = QPixmap(size * 2, size * 2)
     pm.fill(Qt.transparent)
     p = QPainter(pm)

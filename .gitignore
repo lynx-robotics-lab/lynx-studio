@@ -8,3 +8,4 @@ app/.venv/
 .pytest_cache/
 *.egg-info/
 dist/
+app/lynx_studio/design/web/node_modules/

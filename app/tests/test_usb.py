@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from lynx_recorder.system import usb
+from lynx_studio.system import usb
 
 
 class Sys:

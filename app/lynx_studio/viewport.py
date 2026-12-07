@@ -18,7 +18,7 @@ from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLFunctions_3_3_Core, QOpenGLS
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from . import theme
+from . import brand, theme
 from .display_panel import DisplayPanel, gear_button
 from .fonts import MONO
 from .legend import SENSORS, Legend
@@ -442,6 +442,7 @@ class PointViewport(QOpenGLWidget):
             p.setFont(mono(8))
             p.setPen(QColor(T['fg3']))
             p.drawText(16, Hh - 16, QFontMetrics(mono(8)).elidedText(text, Qt.ElideRight, max(0, right - 16)))
+        brand.watermark(p, W, Hh, lift=66 if self.readout else 0)  # above the readout in the bottom-right corner
         p.end()
 
 

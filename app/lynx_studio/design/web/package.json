@@ -1,0 +1,8 @@
+{
+  "name": "lynx-studio-design",
+  "private": true,
+  "description": "Lynx Studio's Design workspace (three.js), bundled into design.js: npm ci && npm run build",
+  "scripts": { "build": "esbuild src/main.js --bundle --format=iife --minify --outfile=design.js" },
+  "dependencies": { "three": "0.187.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

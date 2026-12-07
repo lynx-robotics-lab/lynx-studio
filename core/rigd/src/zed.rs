@@ -1,4 +1,4 @@
-//! `--zed SERIAL:RESOLUTION:FPS`: one `lynx-zed` child per camera (`app/lynx_recorder/zed/capture.py`, design.md §13).
+//! `--zed SERIAL:RESOLUTION:FPS`: one `lynx-zed` child per camera (`app/lynx_studio/zed/capture.py`, design.md §13).
 //!
 //! rigd spawns it, restarts it when it dies unexpectedly (2 s backoff, at most [`MAX_RESTARTS`]), stops it with SIGTERM
 //! (SIGKILL after 5 s) and merges its status JSON into rigd's status under `zed`. Everything runs on the thread that
@@ -61,7 +61,7 @@ pub fn status_path(serial: u64) -> PathBuf {
     (if run.is_dir() { run } else { PathBuf::from("/tmp") }).join(format!("lynx-zed-{serial}.json"))
 }
 
-/// The directory holding the `lynx_recorder` package: `$LYNX_APP_DIR`, else `app/` in a source tree above this binary,
+/// The directory holding the `lynx_studio` package: `$LYNX_APP_DIR`, else `app/` in a source tree above this binary,
 /// else the site-packages of `<prefix>/venv` beside an installed `<prefix>/bin/rigd`.
 pub fn default_app_dir() -> Option<PathBuf> {
     if let Some(d) = std::env::var_os("LYNX_APP_DIR").filter(|d| !d.is_empty()) {
@@ -69,13 +69,13 @@ pub fn default_app_dir() -> Option<PathBuf> {
     }
     let exe = std::env::current_exe().ok()?;
     for a in exe.ancestors() {
-        if a.join("app/lynx_recorder/zed/capture.py").is_file() {
+        if a.join("app/lynx_studio/zed/capture.py").is_file() {
             return Some(a.join("app"));
         }
         if let Ok(rd) = std::fs::read_dir(a.join("venv/lib")) {
             for e in rd.flatten() {
                 let sp = e.path().join("site-packages");
-                if sp.join("lynx_recorder/zed/capture.py").is_file() {
+                if sp.join("lynx_studio/zed/capture.py").is_file() {
                     return Some(sp);
                 }
             }
@@ -135,7 +135,7 @@ impl ZedChild {
         let name = (0..).map(|i| if i == 0 { self.spec.base() } else { format!("{}_r{i}", self.spec.base()) }).find(|n| !used(n)).expect("unbounded");
         self.spawns += 1;
         let mut c = Command::new(&self.python);
-        c.args(["-m", "lynx_recorder.zed.capture", "--serial", &self.spec.serial.to_string(), "--resolution", &self.spec.resolution])
+        c.args(["-m", "lynx_studio.zed.capture", "--serial", &self.spec.serial.to_string(), "--resolution", &self.spec.resolution])
             .args(["--fps", &self.spec.fps.to_string(), "--name", &name]);
         if let Some(out) = &self.out {
             c.arg("--record").arg("--out").arg(out);

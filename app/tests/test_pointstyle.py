@@ -4,10 +4,10 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from lynx_recorder import theme
-from lynx_recorder.pointstyle import DECAY_MAX_POINTS, DecayBuffer, PointStyle, bounds, channel, colorize, gradient_rgb, rainbow
-from lynx_recorder.settings import Settings
-from lynx_recorder.viewport import VERTEX, PointViewport, pack
+from lynx_studio import theme
+from lynx_studio.pointstyle import DECAY_MAX_POINTS, DecayBuffer, PointStyle, bounds, channel, colorize, gradient_rgb, rainbow
+from lynx_studio.settings import Settings
+from lynx_studio.viewport import VERTEX, PointViewport, pack
 
 
 def test_rainbow_endpoints_and_order():
@@ -210,7 +210,7 @@ def test_viewport_decay_accumulates_and_caps(qapp, xdg):
 
 
 def test_live_and_replay_workers_follow_the_viewport_style(qapp, xdg):
-    from lynx_recorder.main_window import MainWindow
+    from lynx_studio.main_window import MainWindow
     win = MainWindow(Settings())
     st = PointStyle(transformer='height', decay=1.0)
     win.stack.widget(0).view.set_style(st)

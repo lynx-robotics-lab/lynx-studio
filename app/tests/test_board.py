@@ -5,9 +5,9 @@ from dataclasses import replace
 import cv2
 import pytest
 
-from lynx_recorder.calib import board as B
-from lynx_recorder.calib import screen as S
-from lynx_recorder.settings import Settings
+from lynx_studio.calib import board as B
+from lynx_studio.calib import screen as S
+from lynx_studio.settings import Settings
 
 
 @pytest.mark.parametrize('paper', ['A4', 'A3'])

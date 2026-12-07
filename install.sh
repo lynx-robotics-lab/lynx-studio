@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Lynx Recorder installer for Ubuntu 22.04 / 24.04. Run once: sudo ./install.sh [--rig-nic NIC | --no-rig]
-# Builds as $SUDO_USER (rust, wheels), installs to /opt/lynx-recorder, adds the PTP helper + polkit rule. Idempotent.
+# Lynx Studio installer for Ubuntu 22.04 / 24.04. Run once: sudo ./install.sh [--rig-nic NIC | --no-rig]
+# Builds as $SUDO_USER (rust, wheels), installs to /opt/lynx-studio, adds the PTP helper + polkit rule. Idempotent.
 set -euo pipefail
 
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo: sudo $0" >&2; exit 1; }
@@ -8,7 +8,7 @@ U="${SUDO_USER:-}"
 { [ -n "$U" ] && [ "$U" != root ]; } || { echo "run it via sudo from your user account (SUDO_USER is unset or root)" >&2; exit 1; }
 UHOME="$(getent passwd "$U" | cut -d: -f6)"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OPT=/opt/lynx-recorder
+OPT=/opt/lynx-studio
 BUILD="$REPO/core/target/install-build"
 NIC="" ; ASK=1
 while [ $# -gt 0 ]; do
@@ -55,7 +55,7 @@ T="$REPO/core/target/release"
 install -o root -g root -m 0755 "$T/rigd" "$T/rig-dump" "$T/rig-pcap2rec" "$T/examples/mini_session" "$OPT/bin/"
 [ -x "$OPT/venv/bin/python" ] || python3 -m venv "$OPT/venv"
 "$OPT/venv/bin/pip" install -q -r "$LOCK"
-"$OPT/venv/bin/pip" install -q --no-deps --force-reinstall "$BUILD"/wheels/rigpy-*.whl "$BUILD"/wheels/lynx_recorder-*.whl
+"$OPT/venv/bin/pip" install -q --no-deps --force-reinstall "$BUILD"/wheels/rigpy-*.whl "$BUILD"/wheels/lynx_studio-*.whl
 
 log "5/8 helper, polkit, systemd, linuxptp"
 I="install -o root -g root"
@@ -83,9 +83,9 @@ NEWGRP=; id -nG "$U" | tr ' ' '\n' | grep -qx lynx-recorder || { usermod -aG lyn
 $I -D -m 0644 "$REPO/install/limits/90-lynx-recorder.conf" /etc/security/limits.d/90-lynx-recorder.conf
 
 log "7/8 launcher, desktop entry, icon"
-$I -m 0755 "$REPO/install/lynx-recorder" /usr/local/bin/lynx-recorder
-$I -m 0644 "$REPO/install/lynx-recorder.desktop" /usr/share/applications/lynx-recorder.desktop
-$I -D -m 0644 "$REPO/docs/brand/lynx-recorder-icon.svg" /usr/share/icons/hicolor/scalable/apps/lynx-recorder.svg
+$I -m 0755 "$REPO/install/lynx-studio" /usr/local/bin/lynx-studio
+$I -m 0644 "$REPO/install/lynx-studio.desktop" /usr/share/applications/lynx-studio.desktop
+$I -D -m 0644 "$REPO/docs/brand/lynx-studio-icon.svg" /usr/share/icons/hicolor/scalable/apps/lynx-studio.svg
 command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
 
@@ -105,8 +105,8 @@ fi
 
 cat <<MSG
 
-Installed Lynx Recorder to $OPT. Self-test: lynx-recorder --self-test
+Installed Lynx Studio to $OPT. Self-test: lynx-studio --self-test
 ${NEWGRP:+$U was added to the 'lynx-recorder' group: log out and in again once for it (and the ZED real-time priority) to take effect.
-}Start it from the application menu or with: lynx-recorder
-Remove with: sudo $REPO/uninstall.sh   (your ~/.config/lynx-recorder and recordings are never touched)
+}Start it from the application menu or with: lynx-studio
+Remove with: sudo $REPO/uninstall.sh   (your ~/.config/lynx-studio and recordings are never touched)
 MSG

@@ -1,13 +1,22 @@
 # Changelog
 
-All notable changes to Lynx Recorder. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
-[Semantic Versioning](https://semver.org/). The version lives in `app/lynx_recorder/__init__.py` and every crate and
+All notable changes to Lynx Studio (Lynx Recorder until 0.4.8). Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[Semantic Versioning](https://semver.org/). The version lives in `app/lynx_studio/__init__.py` and every crate and
 package file; `app/tests/test_version.py` keeps them equal. Release steps: add an entry here, bump the version, tag
 `vX.Y.Z`, build the debs (`packaging/build-deb.sh ubuntu:22.04` and `ubuntu:24.04`), publish a GitHub Release with them,
 then `packaging/publish-apt.sh X.Y.Z` to point the apt repository at it. Attach the rigpy wheel
 (`packaging/build-rigpy-wheel.sh`) to the release too: Lynx Forge installs it.
 
-## [Unreleased]
+
+## [1.0.0] - unreleased
+
+### Changed
+- **Lynx Recorder is now Lynx Studio.** The app, its command (`lynx-studio`; `lynx-recorder` still works), the package
+  (`lynx-studio`; a transitional `lynx-recorder` package moves existing installs over on `apt upgrade`), the install
+  folder (`/opt/lynx-studio`) and the settings folder (`~/.config/lynx-studio`, copied from `~/.config/lynx-recorder` on
+  the first start) are renamed. Recordings and their format do not change. The system parts keep their names: the
+  `lynx-recorder` group (renaming it would need every user to log in again), the root helper in
+  `/usr/libexec/lynx-recorder`, its polkit action, `/etc/lynx-recorder/rig-nic`.
 
 ## [0.4.8] - 2026-12-05
 

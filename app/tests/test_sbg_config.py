@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from lynx_recorder.sbg_config import crc16, frame, frames
+from lynx_studio.sbg_config import crc16, frame, frames
 
 FIX = Path(__file__).resolve().parents[2] / 'fixtures/sbg/ellipse_d_921600_60s.bin'
 

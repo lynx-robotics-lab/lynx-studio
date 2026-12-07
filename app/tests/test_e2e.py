@@ -7,11 +7,11 @@ import time
 import pytest
 import rigpy
 
-from lynx_recorder.live.screen import LiveScreen
-from lynx_recorder.main_window import MainWindow
-from lynx_recorder.replay import player as P
-from lynx_recorder.settings import Settings
-from lynx_recorder.sync.screen import SyncScreen
+from lynx_studio.live.screen import LiveScreen
+from lynx_studio.main_window import MainWindow
+from lynx_studio.replay import player as P
+from lynx_studio.settings import Settings
+from lynx_studio.sync.screen import SyncScreen
 from test_live import rigd_pids, wait_until
 
 

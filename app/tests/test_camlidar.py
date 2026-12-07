@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from lynx_recorder.calib import camlidar
+from lynx_studio.calib import camlidar
 
 W, H = 0.42, 0.30
 # lidar (x fwd, y left, z up) -> camera axes (x right, y down, z fwd)

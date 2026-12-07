@@ -1,0 +1,6 @@
+#!/bin/sh
+# Lynx Studio launcher (installed as /usr/local/bin/lynx-studio).
+P=/opt/lynx-studio
+export LYNX_RIGD="${LYNX_RIGD:-$P/bin/rigd}"
+export PATH="$P/bin:$PATH"
+exec "$P/venv/bin/python" -m lynx_studio "$@"

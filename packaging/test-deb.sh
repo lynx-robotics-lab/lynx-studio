@@ -6,8 +6,8 @@ set -euo pipefail
 image="${1:?usage: $0 <ubuntu:22.04|ubuntu:24.04>}"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 case "$image" in ubuntu:22.04) codename=jammy ;; ubuntu:24.04) codename=noble ;; *) echo "unsupported image: $image" >&2; exit 2 ;; esac
-version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$repo/app/lynx_recorder/__init__.py")"
-deb="lynx-recorder_${version}~${codename}_amd64.deb"
+version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$repo/app/lynx_studio/__init__.py")"
+deb="lynx-studio_${version}~${codename}_amd64.deb"
 [ -f "$repo/dist/$deb" ] || { echo "no dist/$deb: run packaging/build-deb.sh $image first" >&2; exit 1; }
 
 docker run --rm -e DEB="$deb" -v "$repo/dist/$deb:/tmp/$deb:ro" "$image" bash -euo pipefail -c '
@@ -20,20 +20,20 @@ docker run --rm -e DEB="$deb" -v "$repo/dist/$deb:/tmp/$deb:ro" "$image" bash -e
 
   echo "== apt install (as sudo from tester: SUDO_USER is kept) =="
   SUDO_USER=tester apt-get install -y -qq --no-install-recommends /root/$DEB >/dev/null || fail "apt install"
-  dpkg -s lynx-recorder | grep -E "^(Version|Installed-Size|Depends):"
+  dpkg -s lynx-studio | grep -E "^(Version|Installed-Size|Depends):"
   id -nG tester | grep -qw lynx-recorder || fail "SUDO_USER was not added to the lynx-recorder group"
-  for f in /usr/bin/lynx-recorder /usr/libexec/lynx-recorder/lynx-rig-helper /opt/lynx-recorder/bin/rigd \
-           /usr/share/applications/lynx-recorder.desktop /usr/share/icons/hicolor/256x256/apps/lynx-recorder.png \
-           /usr/share/icons/hicolor/scalable/apps/lynx-recorder.svg /usr/share/polkit-1/actions/com.lynxrobotics.recorder.policy \
+  for f in /usr/bin/lynx-studio /usr/libexec/lynx-recorder/lynx-rig-helper /opt/lynx-studio/bin/rigd \
+           /usr/share/applications/lynx-studio.desktop /usr/share/icons/hicolor/256x256/apps/lynx-studio.png \
+           /usr/share/icons/hicolor/scalable/apps/lynx-studio.svg /usr/share/polkit-1/actions/com.lynxrobotics.recorder.policy \
            /etc/linuxptp/lynx-ptp4l.conf /usr/lib/systemd/system/lynx-ptp4l@.service /lib/udev/rules.d/99-lynx-sbg-latency.rules /etc/security/limits.d/90-lynx-recorder.conf; do test -e $f || fail "missing $f"; done
   grep -q "exec.path\">/usr/libexec/lynx-recorder/lynx-rig-helper<" /usr/share/polkit-1/actions/com.lynxrobotics.recorder.policy || fail "policy exec.path"
   ! test -e /etc/lynx-recorder || fail "install must not create /etc/lynx-recorder or configure the NIC"
-  desktop-file-validate /usr/share/applications/lynx-recorder.desktop 2>/dev/null || true
+  desktop-file-validate /usr/share/applications/lynx-studio.desktop 2>/dev/null || true
 
   echo "== shared libraries of Qt and open3d resolve =="
   # the libraries the app really loads: the xcb / offscreen platform plugins, the Qt modules it imports, open3d. (The wayland,
   # gtk and multimedia plugins in the wheel are optional and are not checked.)
-  SP=$(echo /opt/lynx-recorder/venv/lib/python3*/site-packages)
+  SP=$(echo /opt/lynx-studio/venv/lib/python3*/site-packages)
   miss="$(ls $SP/PySide6/Qt/plugins/platforms/libqxcb.so $SP/PySide6/Qt/plugins/platforms/libqoffscreen.so \
           $SP/PySide6/Qt/plugins/xcbglintegrations/*.so $SP/PySide6/Qt/plugins/imageformats/libqsvg.so \
           $SP/PySide6/Qt/lib/libQt6{Core,Gui,Widgets,OpenGL,OpenGLWidgets,Svg,DBus,XcbQpa}.so.6 \
@@ -42,21 +42,21 @@ docker run --rm -e DEB="$deb" -v "$repo/dist/$deb:/tmp/$deb:ro" "$image" bash -e
   [ -z "$miss" ] || { echo "$miss"; fail "unresolved shared libraries"; }
 
   echo "== self-test as tester =="
-  runuser -u tester -- env HOME=/home/tester lynx-recorder --self-test || fail "self-test"
-  lynx-recorder --self-test >/dev/null || fail "self-test as root"
-  man -w lynx-recorder >/dev/null 2>&1 || true
+  runuser -u tester -- env HOME=/home/tester lynx-studio --self-test || fail "self-test"
+  lynx-studio --self-test >/dev/null || fail "self-test as root"
+  man -w lynx-studio >/dev/null 2>&1 || true
 
   echo "== remove =="
-  apt-get remove -y -qq lynx-recorder >/dev/null
-  for p in /opt/lynx-recorder /usr/libexec/lynx-recorder /etc/lynx-recorder /usr/bin/lynx-recorder; do ! test -e $p || fail "left after remove: $p"; done
+  apt-get remove -y -qq lynx-studio >/dev/null
+  for p in /opt/lynx-studio /usr/libexec/lynx-recorder /etc/lynx-recorder /usr/bin/lynx-studio; do ! test -e $p || fail "left after remove: $p"; done
   test -f /etc/linuxptp/lynx-ptp4l.conf || fail "conffile should survive remove"
   test -d /home/tester || fail "user data touched"
 
   echo "== reinstall, then purge (with an admin NIC pin) =="
   apt-get install -y -qq --no-install-recommends /root/$DEB >/dev/null
   install -d /etc/lynx-recorder && echo eth0 > /etc/lynx-recorder/rig-nic
-  apt-get purge -y -qq lynx-recorder >/dev/null
-  for p in /opt/lynx-recorder /usr/libexec/lynx-recorder /etc/lynx-recorder /etc/linuxptp/lynx-ptp4l.conf \
+  apt-get purge -y -qq lynx-studio >/dev/null
+  for p in /opt/lynx-studio /usr/libexec/lynx-recorder /etc/lynx-recorder /etc/linuxptp/lynx-ptp4l.conf \
            /etc/polkit-1/localauthority/50-local.d/49-lynx-recorder.pkla /usr/share/polkit-1/rules.d/49-lynx-recorder.rules; do
     ! test -e $p || fail "left after purge: $p"; done
   ! getent group lynx-recorder >/dev/null || fail "group left after purge"

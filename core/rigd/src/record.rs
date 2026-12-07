@@ -93,7 +93,7 @@ pub struct Live {
     /// Interpreter that can `import pyzed` (default: $LYNX_ZED_PYTHON, else /usr/bin/python3).
     #[arg(long)]
     pub zed_python: Option<PathBuf>,
-    /// Directory holding the `lynx_recorder` package, put on the child's PYTHONPATH (default: $LYNX_APP_DIR, else found
+    /// Directory holding the `lynx_studio` package, put on the child's PYTHONPATH (default: $LYNX_APP_DIR, else found
     /// from rigd's own location).
     #[arg(long)]
     pub zed_app_dir: Option<PathBuf>,
@@ -597,7 +597,7 @@ fn start_zeds(o: &Live, specs: &[ZedSpec], session_dir: Option<&std::path::Path>
     let python = python.unwrap_or_else(|| "/usr/bin/python3".into());
     let app_dir = o.zed_app_dir.clone().or_else(zed::default_app_dir);
     if app_dir.is_none() {
-        diag("lynx_recorder package not found for lynx-zed (pass --zed-app-dir or set LYNX_APP_DIR); trying the interpreter's own path");
+        diag("lynx_studio package not found for lynx-zed (pass --zed-app-dir or set LYNX_APP_DIR); trying the interpreter's own path");
     }
     specs.iter().map(|s| ZedChild::start(s.clone(), python.clone(), app_dir.clone(), session_dir.map(PathBuf::from))).collect()
 }
@@ -650,13 +650,15 @@ fn setup_session(w: &mut SessionWriter, o: &Live, sensors: &[Box<dyn Sensor>], h
     w.write_session()
 }
 
-/// The app's `calibration.json`: `$XDG_CONFIG_HOME/lynx-recorder/` (when set and non-empty), else `$HOME/.config/lynx-recorder/`.
+/// The app's `calibration.json`: `$XDG_CONFIG_HOME/lynx-studio/` (when set and non-empty), else `$HOME/.config/lynx-studio/`;
+/// the folder from before the rename (`lynx-recorder/`) when only that one has it (the app moves it on its first start).
 fn calibration_path(xdg: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>) -> Option<PathBuf> {
     let base = match xdg.filter(|x| !x.is_empty()) {
         Some(x) => PathBuf::from(x),
         None => PathBuf::from(home?).join(".config"),
     };
-    Some(base.join("lynx-recorder/calibration.json"))
+    let (new, old) = (base.join("lynx-studio/calibration.json"), base.join("lynx-recorder/calibration.json"));
+    Some(if !new.exists() && old.exists() { old } else { new })
 }
 
 /// `meta()` as recorded in `session.json`: the Hesai gets the configure results merged into `settings`.
@@ -980,10 +982,18 @@ mod tests {
     fn calibration_path_honours_xdg_config_home() {
         use std::ffi::OsString;
         let o = |s: &str| Some(OsString::from(s));
-        assert_eq!(calibration_path(o("/x"), o("/h")), Some("/x/lynx-recorder/calibration.json".into()));
-        assert_eq!(calibration_path(None, o("/h")), Some("/h/.config/lynx-recorder/calibration.json".into()));
-        assert_eq!(calibration_path(o(""), o("/h")), Some("/h/.config/lynx-recorder/calibration.json".into()));
+        assert_eq!(calibration_path(o("/x"), o("/h")), Some("/x/lynx-studio/calibration.json".into()));
+        assert_eq!(calibration_path(None, o("/h")), Some("/h/.config/lynx-studio/calibration.json".into()));
+        assert_eq!(calibration_path(o(""), o("/h")), Some("/h/.config/lynx-studio/calibration.json".into()));
         assert_eq!(calibration_path(None, None), None);
+        let d = std::env::temp_dir().join(format!("rigd-cal-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("lynx-recorder")).unwrap();
+        std::fs::write(d.join("lynx-recorder/calibration.json"), "{}").unwrap();
+        assert_eq!(calibration_path(Some(d.clone().into()), None), Some(d.join("lynx-recorder/calibration.json")));
+        std::fs::create_dir_all(d.join("lynx-studio")).unwrap();
+        std::fs::write(d.join("lynx-studio/calibration.json"), "{}").unwrap();
+        assert_eq!(calibration_path(Some(d.clone().into()), None), Some(d.join("lynx-studio/calibration.json")));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     use super::*;

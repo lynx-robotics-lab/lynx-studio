@@ -1,4 +1,4 @@
-"""`python -m lynx_recorder [--shots DIR | --self-test]`.
+"""`python -m lynx_studio [--shots DIR | --self-test]`.
 
 --self-test is the installer's check: rigpy opens a generated mini session. No GUI, no rig, exits 0 on success.
 
@@ -25,7 +25,7 @@ from PySide6.QtGui import QPainter
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import calibration, fonts
+from . import __version__, brand, calibration, fonts
 from .icons import app_icon
 from .main_window import TABS, MainWindow
 from .settings import APP, ORG, REPO, Settings, runtime_dir
@@ -131,17 +131,22 @@ def self_test():
 
 
 def instance_lock():
-    """A held QLockFile in the runtime dir, or None when another Lynx Recorder already runs."""
+    """A held QLockFile in the runtime dir, or None when another Lynx Studio already runs."""
     lock = QLockFile(str(runtime_dir() / 'app.lock'))
     lock.setStaleLockTime(0)  # never expire a live holder's lock; a dead holder's is detected by its pid
     return lock if lock.tryLock(0) else None
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog='lynx-recorder')
+    ap = argparse.ArgumentParser(prog='lynx-studio')
     ap.add_argument('--shots', type=Path, metavar='DIR', help='render every tab in both modes to PNG and exit')
     ap.add_argument('--self-test', action='store_true', help='check the install (rigpy opens a generated session) and exit')
+    ap.add_argument('--design', action='store_true', help='open the Design workspace (plan a sensor rig on a vehicle)')
+    ap.add_argument('--software', action='store_true', help='with --design: software rendering (when the GPU path fails)')
     args, qt_args = ap.parse_known_args(argv)
+    if args.design:  # its own process: no instance lock, no rigd
+        from .design.window import run as run_design
+        return run_design(qt_args, software=args.software)
     if args.self_test:
         self_test()
         return 0
@@ -160,11 +165,16 @@ def main(argv=None):
     fonts.load()
     lock = instance_lock()  # held until exit
     if lock is None and not args.shots:
-        QMessageBox.warning(None, 'Lynx Recorder', 'Lynx Recorder is already running')
+        QMessageBox.warning(None, 'Lynx Studio', 'Lynx Studio is already running')
         return 1
+    sp = None if args.shots else brand.splash(__version__)  # until the window is up
     calibration.load_latest()  # first run: import hesai_livox's extrinsic, so rigd records it from the start
-    win = MainWindow(Settings())
+    settings = Settings()
+    brand.ENABLED = settings.watermark
+    win = MainWindow(settings)
     win.show()
+    if sp:
+        sp.finish(win)
     if not args.shots and win.settings.autostart_preview and win.rigd.view()['state'] == 'idle':
         win.rigd.start('preview')  # an adopted rigd (a recording that outlived the last UI) is left as it is
     if args.shots:

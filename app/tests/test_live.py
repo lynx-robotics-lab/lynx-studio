@@ -8,11 +8,11 @@ import time
 import pytest
 import rigpy
 
-from lynx_recorder.live import screen as S
-from lynx_recorder.live.rigd_client import RigdClient, alive, safe_name
-from lynx_recorder.main_window import MainWindow
-from lynx_recorder.replay import library
-from lynx_recorder.settings import Settings
+from lynx_studio.live import screen as S
+from lynx_studio.live.rigd_client import RigdClient, alive, safe_name
+from lynx_studio.main_window import MainWindow
+from lynx_studio.replay import library
+from lynx_studio.settings import Settings
 
 
 def wait_until(qapp, cond, timeout=15.0):
@@ -211,7 +211,7 @@ def test_quit_while_recording_asks(qapp, xdg, replay, monkeypatch, choice):
 
 
 def test_tap_replaces_stale_socket_but_not_a_live_one(qapp, xdg):
-    from lynx_recorder.live.tap import Tap
+    from lynx_studio.live.tap import Tap
 
     stale = Tap()
     dead = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
@@ -257,7 +257,7 @@ def test_health_and_growth():
 def test_adopts_starting_rigd_despite_stale_pid_file(qapp, xdg, replay):
     import subprocess
 
-    rt = replay.rt / 'lynx-recorder'
+    rt = replay.rt / 'lynx-studio'
     replay('--replay-start-delay', '3')  # rigd writes `starting`, then waits before its pid file
     c = RigdClient(Settings())
     cmd = c.command('preview')
@@ -297,7 +297,7 @@ def test_extra_args_only_under_testing_flag(xdg, monkeypatch):
 
 
 def test_stuck_rigd_reads_not_responding(qapp, win, monkeypatch):
-    from lynx_recorder.live import rigd_client
+    from lynx_studio.live import rigd_client
 
     monkeypatch.setattr(rigd_client, 'RESPONSE_S', 1.5)
     win.rigd.start('preview')
@@ -320,7 +320,7 @@ def test_autostart_setting_and_menu(qapp, xdg):
 
 
 def test_instance_lock(qapp, xdg):
-    from lynx_recorder.__main__ import instance_lock
+    from lynx_studio.__main__ import instance_lock
 
     first = instance_lock()
     assert first is not None and instance_lock() is None  # a second app finds the lock held
@@ -404,7 +404,7 @@ def test_skipping_tag_follows_rigd_tap_dropped_only(qapp, win):
 
 
 def test_streams_args():
-    from lynx_recorder.live.rigd_client import streams_args
+    from lynx_studio.live.rigd_client import streams_args
 
     assert streams_args(['livox_imu', 'hesai']) == ['--streams', 'hesai,livox_imu']  # rigd's order
     assert streams_args(['livox_points', 'sbg', 'zed']) == ['--streams', 'livox_points,sbg']  # unknown names dropped
@@ -412,7 +412,7 @@ def test_streams_args():
     cams = [{'serial': 7, 'resolution': 'HD720', 'fps': 30, 'enabled': True}, {'serial': 8, 'resolution': 'VGA', 'fps': 60, 'enabled': False}]
     a = streams_args(['zed_7_frame', 'hesai', 'zed_7_imu', 'zed_8_imu', 'zed_9_imu'], cams)
     assert a[:4] == ['--streams', 'hesai,zed_7_frame,zed_7_imu', '--zed', '7:HD720:30']  # disabled / unconfigured cameras dropped
-    assert a[4] == '--zed-python' and a[6] == '--zed-app-dir' and os.path.isfile(os.path.join(a[7], 'lynx_recorder/zed/capture.py'))
+    assert a[4] == '--zed-python' and a[6] == '--zed-app-dir' and os.path.isfile(os.path.join(a[7], 'lynx_studio/zed/capture.py'))
     assert streams_args(['hesai'], cams) == ['--streams', 'hesai']  # a camera with no stream selected does not run
     assert streams_args(['zed_8_imu'], cams) == ['--streams', 'hesai,livox_points,livox_imu,sbg']  # never an empty --streams
 
@@ -442,8 +442,8 @@ def test_zed_camera_on_the_record_screen(qapp, win):
     """An enabled camera gets a stream box (its two streams, and --zed for rigd) and an image view fed from shared memory."""
     import numpy as np
 
-    from lynx_recorder.live.camera import CameraView, overlay
-    from lynx_recorder.zed import shm
+    from lynx_studio.live.camera import CameraView, overlay
+    from lynx_studio.zed import shm
 
     serial = 99000077
     win.settings.cameras = [{'serial': serial, 'resolution': 'VGA', 'fps': 60, 'enabled': True}]
@@ -500,7 +500,7 @@ def test_record_after_a_locked_preview_carries_the_hesai_lock(qapp, xdg, monkeyp
 
 
 def test_camera_view_off_while_recording_with_show_and_hide(qapp):
-    from lynx_recorder.live.camera import CameraView
+    from lynx_studio.live.camera import CameraView
     v = CameraView(32957407)
     v.resize(320, 180)
     v.show()
@@ -521,7 +521,7 @@ def test_camera_view_off_while_recording_with_show_and_hide(qapp):
 def test_record_leaves_out_an_sbg_that_is_not_plugged_in(qapp, xdg, monkeypatch):
     """What the Streams boxes show is what is recorded: a selected SBG with no port to be on is not opened (no empty
     sbg stream and no unsynced sensor in the session); one that is plugged in is."""
-    from lynx_recorder.live import rigd_client as R
+    from lynx_studio.live import rigd_client as R
     s = Settings()
     s.streams = ['hesai', 'livox_points', 'livox_imu', 'sbg']
     for raw, ports, want in (({}, [], False), ({}, ['ttyUSB0'], True), ({'sbg': {'connected': True}}, [], True)):

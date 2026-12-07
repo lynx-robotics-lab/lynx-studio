@@ -1,0 +1,122 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Design · Lynx Studio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* Lynx Studio tokens (Black; the app sends White when it is in White mode: see applyTheme in src/main.js) */
+:root{--void:#000;--chrome:#191919;--raised:#2d2d2d;--line:#2d2d2d;--edge:#4a4a4a;--fg:#fff;--fg2:#c8c8c8;--fg3:#9e9e9e;--fg4:#646464;
+--acc:#c6aaff;--acc-ink:#c6aaff;--on-acc:#000;--ok:#5fd68f;--warn:#ffb020;--rec:#ff3b30}
+@font-face{font-family:Geist;src:url(../../assets/fonts/Geist-Regular.ttf)}@font-face{font-family:Geist;font-weight:600;src:url(../../assets/fonts/Geist-SemiBold.ttf)}
+@font-face{font-family:'Geist Mono';src:url(../../assets/fonts/GeistMono-Regular.ttf)}@font-face{font-family:'Geist Mono';font-weight:600;src:url(../../assets/fonts/GeistMono-Medium.ttf)}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;font:13px/1.4 Geist,system-ui,sans-serif;background:var(--void);color:var(--fg);display:flex;flex-direction:column;overflow:hidden}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+button,select,input[type=number]{font:inherit;color:var(--fg);background:var(--raised);border:1px solid var(--edge);border-radius:6px;padding:4px 8px}
+button{cursor:pointer}button:hover{border-color:var(--fg3)}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button:disabled{opacity:.4;cursor:default}
+input[type=range]{width:100%;accent-color:var(--acc)}input[type=checkbox]{accent-color:var(--acc)}
+/* top bar */
+#bar{height:44px;display:flex;align-items:center;gap:14px;padding:0 12px;background:var(--chrome);border-bottom:1px solid var(--line);flex:none}
+#bar .ttl{font-weight:600;font-size:14px;margin-right:4px}#bar .ax{color:var(--fg3);font-size:11px}
+.lbl{font:600 11px 'Geist Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3)}
+.seg{display:inline-flex;border:1px solid var(--edge);border-radius:6px;overflow:hidden}.seg button{border:0;border-radius:0;background:transparent;padding:4px 10px}
+.seg button+button{border-left:1px solid var(--edge)}.seg button.on{background:var(--acc);color:var(--on-acc)}
+.sp{flex:1}
+/* body */
+#body{flex:1;display:flex;min-height:0}
+#side{width:330px;min-width:330px;display:flex;flex-direction:column;background:var(--chrome);border-right:1px solid var(--line)}
+#tabs{display:flex;border-bottom:1px solid var(--line)}#tabs button{flex:1;border:0;border-radius:0;background:transparent;padding:10px 0;color:var(--fg3);font:600 11px 'Geist Mono',monospace;letter-spacing:.08em}
+#tabs button.on{color:var(--fg);box-shadow:inset 0 -2px 0 var(--acc)}
+.tab{display:none;overflow:auto;padding:12px 14px 18px}.tab.on{display:block;flex:1}
+h3{margin:16px 0 8px;font:600 11px 'Geist Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3)}h3:first-child{margin-top:2px}
+.note{color:var(--fg3);font-size:12px}
+.r2{display:flex;gap:6px;align-items:center;margin:6px 0}.r2>*{flex:1}.r2 label{flex:none}
+select{width:100%}
+#list .row{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:6px;cursor:pointer}#list .row:hover{background:var(--raised)}
+#list .row.sel{background:var(--raised);box-shadow:inset 2px 0 0 var(--acc)}#list i{width:9px;height:9px;border-radius:50%;flex:none}
+#list .nm{flex:1;font-family:'Geist Mono',monospace}#list label{font-size:11px;color:var(--fg3);display:flex;gap:3px;align-items:center}
+.grid6{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.grid6 label{font-size:11px;color:var(--fg3);display:block}.grid6 input{width:100%}
+.chk{display:flex;gap:6px;align-items:center;margin:4px 0;color:var(--fg2)}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:12px}.keys b{font:600 11px 'Geist Mono',monospace;color:var(--fg)}.keys span{color:var(--fg2)}
+/* views */
+#main{flex:1;position:relative;min-width:0;background:var(--void)}
+canvas#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+#panes{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px}
+#panes.single{grid-template-columns:1fr;grid-template-rows:1fr}#panes.single .pane:not(.max){display:none}
+.pane{position:relative;outline:1px solid var(--line)}.pane.max{grid-column:1/-1;grid-row:1/-1}
+.pane .tag{position:absolute;left:10px;top:8px;font:600 11px 'Geist Mono',monospace;letter-spacing:.06em;color:var(--fg2);pointer-events:none;text-shadow:0 0 4px var(--void)}
+#hud{position:absolute;top:10px;right:10px;background:color-mix(in srgb,var(--chrome) 92%,transparent);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12px;max-width:340px;pointer-events:none}
+#hud table{border-collapse:collapse;margin:6px 0;width:100%}#hud td,#hud th{text-align:right;padding:1px 6px;font-weight:400;font-family:'Geist Mono',monospace;font-size:12px}
+#hud th{color:var(--fg3);font-size:11px}.ref{color:var(--fg3)}
+#legend{position:absolute;left:10px;bottom:10px;background:color-mix(in srgb,var(--chrome) 92%,transparent);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12px;pointer-events:none}
+#legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+#tiles{position:absolute;left:10px;right:10px;bottom:10px;display:none;gap:6px;pointer-events:none}#tiles.on{display:flex}
+.tile{flex:1;aspect-ratio:1.45;max-width:230px;border:2px solid #000a;border-radius:4px;position:relative;cursor:pointer;pointer-events:auto}.tile.on{outline:2px solid var(--acc)}
+.tile:after{content:attr(data-cam);position:absolute;left:4px;top:2px;font:600 11px 'Geist Mono',monospace;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}
+#viewbadge{display:none;position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--chrome);border:1px solid var(--line);padding:4px 12px;border-radius:12px;font-size:12px}
+#wm{position:absolute;right:14px;bottom:12px;display:flex;align-items:center;gap:6px;opacity:.42;pointer-events:none;font-weight:600;font-size:13px}#wm img{width:22px;height:22px}
+#wm.off{display:none}
+#toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:var(--chrome);border:1px solid var(--edge);border-radius:8px;padding:6px 14px;font-size:12px;display:none}
+</style></head><body>
+<div id="bar">
+ <span class="ttl">Design</span><span class="ax mono">+X FORWARD · +Y LEFT · +Z UP</span>
+ <span class="lbl">Layout</span><select id="layout" style="width:auto"></select>
+ <span class="lbl">Drag</span><span class="seg" id="drag"><button data-m="off">Off</button><button data-m="translate" class="on">Move</button><button data-m="rotate">Rotate</button></span>
+ <span class="lbl">Views</span><span class="seg" id="vmode"><button data-v="quad">4 views</button><button data-v="iso" class="on">3D</button></span>
+ <span class="sp"></span>
+ <button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+ <button id="open" title="Open a .lynxrig design (Ctrl+O)">Open…</button><button id="save" title="Save the design as a .lynxrig file (Ctrl+S)">Save…</button>
+ <select id="exportsel" style="width:auto" title="Export"><option value="">Export…</option><option value="poses">Sensor poses (JSON)</option><option value="picture">Picture of the view (PNG)</option></select>
+</div>
+<div id="body">
+ <div id="side">
+  <div id="tabs"><button data-t="rig" class="on">RIG</button><button data-t="cov">COVERAGE</button><button data-t="disp">DISPLAY</button><button data-t="keys">KEYS</button></div>
+  <div class="tab on" id="t_rig">
+   <h3>Sensors</h3><div id="list"></div>
+   <h3>Selected: <span id="selname" style="text-transform:none;color:var(--fg);letter-spacing:0"></span></h3>
+   <div class="r2"><select id="ts"><option value="world">World axes</option><option value="local">Local axes</option></select><label class="chk"><input type="checkbox" id="snap">1 cm / 1° steps</label></div>
+   <div class="grid6"><label>x m<input type="number" id="fx" step="0.01"></label><label>y m<input type="number" id="fy" step="0.01"></label><label>z m<input type="number" id="fz" step="0.01"></label><label>yaw °<input type="number" id="fyaw" step="1"></label><label>pitch ° (+ nose up)<input type="number" id="fpitch" step="1"></label><label>roll °<input type="number" id="froll" step="1"></label></div>
+   <div class="note" style="margin-top:8px">Move: drag the arrows, or drag the sensor itself across the vehicle's surface (Alt: along a level plane). Frame: base_link, x forward, y left, z up.</div>
+   <div class="r2" style="margin-top:10px"><button id="reset">Reset to the layout</button></div>
+   <h3>Structure</h3><div id="sgroups"></div><div class="note">Unticked parts are removed as occluders too: the shadow and blind-area numbers follow.</div>
+   <div class="note" id="refmeta" style="margin-top:10px"></div>
+  </div>
+  <div class="tab" id="t_cov">
+   <h3>Coverage layer</h3>
+   <select id="mode"><option value="0">Both lidars: who covers it, car shadow in red</option><option value="1">Car shadow: Pandar40P only</option><option value="2">Car shadow: Mid-360 only</option><option value="3">Cameras: stereo-valid depth</option><option value="4" selected>Fused blind map (lidar + stereo)</option><option value="6">Hidden</option></select>
+   <div class="r2"><select id="surf"><option value="plane">Level plane at an object height</option><option value="wall">Vertical wall (buildings)</option></select></div>
+   <div class="note">Object / plane height: <b id="hv" class="mono">0.50 m</b></div><input type="range" id="h" min="0.05" max="3" step="0.05" value="0.5">
+   <div class="r2"><button data-h="0.15">0.15</button><button data-h="0.5">0.5</button><button data-h="1">1.0</button><button data-h="1.75">1.75</button></div>
+   <div id="wallctl" style="display:none"><div class="note">Wall distance from the vehicle centre (m)</div><input type="range" id="wd" min="4" max="40" step="1" value="14"><div class="note">Wall direction (° from +x, counter-clockwise)</div><input type="range" id="waz" min="-180" max="180" step="5" value="0"></div>
+   <div class="note">Layer opacity</div><input type="range" id="alpha" min="0.15" max="0.95" step="0.05" value="0.55">
+   <h3>How it is computed</h3>
+   <div class="note">On the GPU, from depth maps taken at each sensor: the Pandar's 40 channel angles, the Mid-360 as a continuous −7…52° band, stereo from each camera's centre. The grey * columns are the exact evaluator (Embree ray casting, full scan patterns) for the layout as loaded: expect a few m² of difference.</div>
+  </div>
+  <div class="tab" id="t_disp">
+   <h3>Overlays</h3>
+   <label class="chk"><input type="checkbox" id="o_fr" checked>Camera fields of view</label><label class="chk"><input type="checkbox" id="o_img" checked>Camera pictures inside them</label>
+   <label class="chk"><input type="checkbox" id="o_band" checked>Lidar vertical fields of view</label><label class="chk"><input type="checkbox" id="o_ring" checked>5 / 10 / 20 m rings</label>
+   <label class="chk"><input type="checkbox" id="o_decor" checked>Test scene (buildings, cones, people)</label><label class="chk"><input type="checkbox" id="o_tiles">Camera views strip (3D view)</label>
+   <div class="note">Camera field of view length (m)</div><input type="range" id="flen" min="1" max="15" step="0.5" value="3.5">
+   <div class="note">Lidar band radius (m)</div><input type="range" id="blen" min="2" max="30" step="1" value="5">
+   <div class="note">Vehicle opacity</div><input type="range" id="to" min="0.15" max="1" step="0.05" value="1">
+  </div>
+  <div class="tab" id="t_keys">
+   <h3>Keyboard and mouse</h3>
+   <div class="keys"><b>Drag in 3D</b><span>Orbit</span><b>Right-drag</b><span>Pan (any view)</span><b>Wheel</b><span>Zoom</span>
+   <b>Double-click a view</b><span>Fill the window with it; again or Esc: back</span><b>Click a sensor</b><span>Select it</span>
+   <b>W / E</b><span>Move / Rotate</span><b>Alt + drag a sensor</b><span>Along a level plane, not the surface</span>
+   <b>Ctrl+Z / Ctrl+Y</b><span>Undo / redo</span><b>Ctrl+S / Ctrl+O</b><span>Save / open a design</span><b>Esc</b><span>Leave a camera view, or deselect</span></div>
+  </div>
+ </div>
+ <div id="main">
+  <canvas id="gl"></canvas>
+  <div id="panes" class="single">
+   <div class="pane" id="p_top" data-p="top"><span class="tag">TOP</span></div><div class="pane" id="p_front" data-p="front"><span class="tag">FRONT</span></div>
+   <div class="pane" id="p_left" data-p="left"><span class="tag">LEFT</span></div><div class="pane max" id="p_iso" data-p="iso"><span class="tag">3D</span></div>
+  </div>
+  <div id="legend"><div><i style="background:#26d9a0"></i>covered</div><div><i style="background:#f21a1a"></i>blind / hidden behind the vehicle</div><div class="ref">Mode 0: <i style="background:#26a6ff"></i>Pandar <i style="background:#ff9e1f"></i>Mid-360 <i style="background:#40e65a"></i>both</div></div>
+  <div id="hud">computing…</div><div id="viewbadge"></div><div id="tiles"></div>
+  <div id="wm"><img id="wmimg" src="../../assets/lynx-studio-icon.svg" alt="">Lynx Studio</div><div id="toast"></div>
+ </div>
+</div>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="rigdata.js"></script><script src="design.js"></script></body></html>
