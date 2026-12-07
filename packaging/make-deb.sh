@@ -67,11 +67,11 @@ case "$CODENAME" in
   jammy) # polkit 0.105 reads .pkla, not JS rules
     $I -D -m 0644 install/polkit/49-lynx-recorder.pkla "$STAGE/etc/polkit-1/localauthority/50-local.d/49-lynx-recorder.pkla"
     CONFFILES+=(/etc/polkit-1/localauthority/50-local.d/49-lynx-recorder.pkla)
-    DEPS_POLKIT="policykit-1"; DEPS_GLIB="libglib2.0-0" ;;
+    DEPS_POLKIT="policykit-1"; DEPS_GLIB="libglib2.0-0"; DEPS_ASOUND="libasound2" ;;
   noble)
     printf '\n# linuxptp 4.x sends PTP 2.1 by default; the Hesai and Livox take only 2.0 (3.x does not know this option)\nptp_minor_version\t0\n' >> "$STAGE/etc/linuxptp/lynx-ptp4l.conf"
     $I -D -m 0644 install/polkit/49-lynx-recorder.rules "$STAGE/usr/share/polkit-1/rules.d/49-lynx-recorder.rules"
-    DEPS_POLKIT="polkitd, pkexec"; DEPS_GLIB="libglib2.0-0t64" ;;
+    DEPS_POLKIT="polkitd, pkexec"; DEPS_GLIB="libglib2.0-0t64"; DEPS_ASOUND="libasound2t64" ;;
   *) echo "unsupported codename $CODENAME" >&2; exit 1 ;;
 esac
 
@@ -95,7 +95,7 @@ chmod 0644 "$DOC"/* "$STAGE/usr/share/man/man1/lynx-studio.1.gz"
 
 log "control, maintainer scripts"
 LIBC="$(dpkg-query -W -f='${Version}' libc6 | sed 's/-.*//')"
-DEPS="libc6 (>= $LIBC), libgcc-s1, linuxptp, $DEPS_POLKIT, python3 (>= 3.10), libgl1, libegl1, $DEPS_GLIB, libfontconfig1, libdbus-1-3, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1, libgomp1"
+DEPS="libc6 (>= $LIBC), libgcc-s1, linuxptp, $DEPS_POLKIT, python3 (>= 3.10), libgl1, libegl1, $DEPS_GLIB, libfontconfig1, libdbus-1-3, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1, libgomp1, libnss3, libnspr4, libxcomposite1, libxdamage1, libxrandr2, libxtst6, libxkbfile1, libgssapi-krb5-2, $DEPS_ASOUND"  # the last ones: Qt WebEngine (Design)
 SIZE="$(du -sk --exclude=DEBIAN "$STAGE" | cut -f1)"
 cat > "$STAGE/DEBIAN/control" <<CTL
 Package: lynx-studio
@@ -113,8 +113,8 @@ Description: record, replay and calibrate a Hesai + Livox lidar rig, and design 
  Lynx Studio (formerly Lynx Recorder) records raw, time-synced data from a
  Hesai Pandar40P and a Livox Mid-360 (with its IMU) for later SLAM and odometry
  work. It has a live fused point-cloud view, a replay viewer, Livox-to-Hesai
- self-calibration, a Sync tab that runs PTP (linuxptp) and fixes the rig network,
- and a Design workspace for planning a sensor rig on a vehicle.
+ self-calibration, a Sync tab that runs PTP (linuxptp) and fixes the rig
+ network, and a Design workspace for planning a sensor rig on a vehicle.
  .
  The recorder (rigd) is a separate process, so a recording survives a UI crash.
  The package ships a private Python environment in /opt/lynx-studio, a small

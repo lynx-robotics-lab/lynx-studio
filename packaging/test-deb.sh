@@ -30,14 +30,16 @@ docker run --rm -e DEB="$deb" -v "$repo/dist/$deb:/tmp/$deb:ro" "$image" bash -e
   ! test -e /etc/lynx-recorder || fail "install must not create /etc/lynx-recorder or configure the NIC"
   desktop-file-validate /usr/share/applications/lynx-studio.desktop 2>/dev/null || true
 
-  echo "== shared libraries of Qt and open3d resolve =="
+  echo "== shared libraries of Qt (WebEngine: the Design window) and open3d resolve =="
   # the libraries the app really loads: the xcb / offscreen platform plugins, the Qt modules it imports, open3d. (The wayland,
   # gtk and multimedia plugins in the wheel are optional and are not checked.)
   SP=$(echo /opt/lynx-studio/venv/lib/python3*/site-packages)
   miss="$(ls $SP/PySide6/Qt/plugins/platforms/libqxcb.so $SP/PySide6/Qt/plugins/platforms/libqoffscreen.so \
           $SP/PySide6/Qt/plugins/xcbglintegrations/*.so $SP/PySide6/Qt/plugins/imageformats/libqsvg.so \
           $SP/PySide6/Qt/lib/libQt6{Core,Gui,Widgets,OpenGL,OpenGLWidgets,Svg,DBus,XcbQpa}.so.6 \
-          $SP/PySide6/Qt{Core,Gui,Widgets,OpenGL,OpenGLWidgets,Svg}.abi3.so $SP/open3d/cpu/pybind*.so $SP/open3d/libOpen3D*.so* 2>/dev/null \
+          $SP/PySide6/Qt{Core,Gui,Widgets,OpenGL,OpenGLWidgets,Svg}.abi3.so $SP/open3d/cpu/pybind*.so $SP/open3d/libOpen3D*.so* \
+          $SP/PySide6/Qt/lib/libQt6{WebEngineCore,WebEngineWidgets,WebChannel}.so.6 $SP/PySide6/Qt/libexec/QtWebEngineProcess \
+          $SP/PySide6/Qt{WebEngineCore,WebEngineWidgets,WebChannel}.abi3.so 2>/dev/null \
           | xargs -r ldd 2>/dev/null | grep "not found" | sort -u || true)"
   [ -z "$miss" ] || { echo "$miss"; fail "unresolved shared libraries"; }
 
