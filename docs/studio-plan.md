@@ -7,7 +7,7 @@ of either:
 - **fovlab** (fov.leodrive.ai/app, studied 2026-12-08 in headless Chrome);
 - **our L200 rig viewer** (an in-house rig-design viewer, `rig_design`, three.js, with `rigsim_core` behind it).
 
-Decisions were taken with the user on 2026-12-08 (below). Nothing here is built yet.
+Decisions were taken with the user on 2026-12-08 (below). **M1 shipped as Lynx Studio 1.0.0 on 2026-12-08** (repo renamed lynx-robotics-lab/lynx-studio); the field-laptop frame-rate check is the user's. M2 onwards are not started.
 
 ## 1. What the two tools have
 
