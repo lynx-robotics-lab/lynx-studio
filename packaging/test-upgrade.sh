@@ -15,11 +15,10 @@ docker run --rm -e CODENAME="$codename" -v "$work:/debs:ro" "$image" bash -euc '
 fail() { echo "FAIL: $*" >&2; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq >/dev/null; apt-get install -y -qq curl ca-certificates apt-utils >/dev/null
-BASE=https://github.com/lynx-robotics-lab/lynx-recorder/releases/download/apt-$CODENAME
-curl -fsSLo /usr/share/keyrings/lynx-recorder.gpg $BASE/lynx-recorder.gpg
-echo "deb [signed-by=/usr/share/keyrings/lynx-recorder.gpg] $BASE/ ./" > /etc/apt/sources.list.d/lynx-recorder.list
-apt-get update -qq >/dev/null
-apt-get install -y -qq lynx-recorder=0.4.8~$CODENAME >/dev/null 2>&1 || fail "could not install lynx-recorder 0.4.8"
+# 0.4.8 from its release, through the old repository URL (GitHub redirects it since the rename): apt indexes only the newest
+OLD=https://github.com/lynx-robotics-lab/lynx-recorder/releases/download
+curl -fsSLo /tmp/lynx-recorder_0.4.8.deb "$OLD/v0.4.8/lynx-recorder_0.4.8.${CODENAME}_amd64.deb" || fail "could not download 0.4.8"
+apt-get install -y -qq /tmp/lynx-recorder_0.4.8.deb >/dev/null 2>&1 || fail "could not install lynx-recorder 0.4.8"
 echo "installed: $(dpkg-query -W -f="\${Package} \${Version}" lynx-recorder)"
 useradd -m tester; usermod -aG lynx-recorder tester
 install -d -o tester /home/tester/.config/lynx-recorder

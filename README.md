@@ -55,7 +55,7 @@ Every tab in both themes is in [`docs/ui-spec/screens-final/`](docs/ui-spec/scre
 Add the Lynx Studio apt repository once (Ubuntu 22.04 or 24.04), then install with apt, which pulls in the dependencies (linuxptp, polkit, Qt runtime libraries):
 
 ```bash
-BASE=https://github.com/lynx-robotics-lab/lynx-recorder/releases/download/apt-$(. /etc/os-release; echo $VERSION_CODENAME)
+BASE=https://github.com/lynx-robotics-lab/lynx-studio/releases/download/apt-$(. /etc/os-release; echo $VERSION_CODENAME)
 sudo curl -fsSLo /usr/share/keyrings/lynx-recorder.gpg $BASE/lynx-recorder.gpg
 echo "deb [signed-by=/usr/share/keyrings/lynx-recorder.gpg] $BASE/ ./" | sudo tee /etc/apt/sources.list.d/lynx-recorder.list
 sudo apt update && sudo apt install lynx-studio

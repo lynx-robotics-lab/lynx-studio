@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Publish the signed apt index for a version that is already a GitHub Release (v<VERSION>, both debs attached).
-# Usage: packaging/publish-apt.sh <VERSION> [FORGE_VERSION]     e.g. packaging/publish-apt.sh 0.4.8 0.2.0
+# Usage: packaging/publish-apt.sh <VERSION> [FORGE_VERSION]     e.g. packaging/publish-apt.sh 1.0.0 0.3.0
+# Indexes lynx-studio, the transitional lynx-recorder 1.0 (both from release v<VERSION>) and Lynx Forge.
 # Each codename is a flat apt repo in release tag apt-<codename> holding only Packages/Release/InRelease and the key.
 # Its Filename entries point at ../v<VERSION>/<deb> (GitHub resolves the dot-dot), so no deb is uploaded twice.
 # Lynx Forge is indexed too, from its forge-v<FORGE_VERSION> release here (default: the newest forge-v* release), so
 # publishing a Recorder version never drops Forge from apt; its deb is taken from ../lynx-forge/dist or downloaded.
 set -euo pipefail
 VERSION="${1:?usage: $0 <VERSION> [FORGE_VERSION]}"
-REPO=lynx-robotics-lab/lynx-recorder
+REPO=lynx-robotics-lab/lynx-studio  # was lynx-recorder (GitHub redirects the old URLs)
 FORGE="${2:-$(gh api "repos/$REPO/releases?per_page=100" --jq '[.[].tag_name|select(startswith("forge-v"))][0] // ""' | sed 's/^forge-v//')}"
 KEY_UID="Lynx Recorder apt signing"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -26,6 +27,11 @@ for CODENAME in jammy noble; do
     || { echo "$ASSET on release v$VERSION is missing or differs from $DEB" >&2; exit 1; }
 
   R="$W/$CODENAME"; mkdir -p "$R/scan"; ln -s "$DEB" "$R/scan/$ASSET"
+  TD="$PWD/dist/lynx-recorder_1.0~${CODENAME}_all.deb"; TA="lynx-recorder_1.0.${CODENAME}_all.deb"  # the name before the rename
+  thave="$(gh api "repos/$REPO/releases/tags/v$VERSION" --jq ".assets[]|select(.name==\"$TA\").digest")"
+  [ -f "$TD" ] && [ "$thave" = "sha256:$(sha256sum "$TD" | cut -d' ' -f1)" ] \
+    || { echo "$TA on release v$VERSION is missing or differs from $TD" >&2; exit 1; }
+  ln -s "$TD" "$R/scan/$TA"
   if [ -n "$FORGE" ]; then  # Lynx Forge, from its own release in this repo
     FA="lynx-forge_${FORGE}.${CODENAME}_amd64.deb"
     FD="$PWD/../lynx-forge/dist/lynx-forge_${FORGE}~${CODENAME}_amd64.deb"
@@ -49,5 +55,5 @@ for CODENAME in jammy noble; do
     --title "apt repository (Ubuntu $CODENAME)" --notes "apt index for Lynx Studio and Lynx Forge on Ubuntu $CODENAME. Not a release: see the README's Install section."
   gh release upload "apt-$CODENAME" -R "$REPO" --clobber \
     "$R/Packages" "$R/Packages.gz" "$R/Release" "$R/InRelease" "$R/Release.gpg" "$W/lynx-recorder.gpg"
-  echo "apt-$CODENAME -> lynx-studio $VERSION${FORGE:+, lynx-forge $FORGE}"
+  echo "apt-$CODENAME -> lynx-studio $VERSION, lynx-recorder 1.0 (transitional)${FORGE:+, lynx-forge $FORGE}"
 done
