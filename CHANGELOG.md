@@ -8,6 +8,13 @@ then `packaging/publish-apt.sh X.Y.Z` to point the apt repository at it. Attach 
 (`packaging/build-rigpy-wheel.sh`) to the release too: Lynx Forge installs it.
 
 
+
+## [1.0.1] - 2026-12-08
+
+### Fixed
+- The splash screen was never drawn: the window system puts a new window on screen about half a second after it is
+  shown, and start-up went on before that. It now waits until the splash is on screen, and keeps it at least 1.2 s.
+
 ## [1.0.0] - 2026-12-08
 
 ### Added

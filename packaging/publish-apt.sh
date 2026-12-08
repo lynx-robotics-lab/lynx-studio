@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publish the signed apt index for a version that is already a GitHub Release (v<VERSION>, both debs attached).
 # Usage: packaging/publish-apt.sh <VERSION> [FORGE_VERSION]     e.g. packaging/publish-apt.sh 1.0.0 0.3.0
-# Indexes lynx-studio, the transitional lynx-recorder 1.0 (both from release v<VERSION>) and Lynx Forge.
+# Indexes lynx-studio (release v<VERSION>), the transitional lynx-recorder 1.0 (release v1.0.0) and Lynx Forge.
 # Each codename is a flat apt repo in release tag apt-<codename> holding only Packages/Release/InRelease and the key.
 # Its Filename entries point at ../v<VERSION>/<deb> (GitHub resolves the dot-dot), so no deb is uploaded twice.
 # Lynx Forge is indexed too, from its forge-v<FORGE_VERSION> release here (default: the newest forge-v* release), so
@@ -27,10 +27,10 @@ for CODENAME in jammy noble; do
     || { echo "$ASSET on release v$VERSION is missing or differs from $DEB" >&2; exit 1; }
 
   R="$W/$CODENAME"; mkdir -p "$R/scan"; ln -s "$DEB" "$R/scan/$ASSET"
-  TD="$PWD/dist/lynx-recorder_1.0~${CODENAME}_all.deb"; TA="lynx-recorder_1.0.${CODENAME}_all.deb"  # the name before the rename
-  thave="$(gh api "repos/$REPO/releases/tags/v$VERSION" --jq ".assets[]|select(.name==\"$TA\").digest")"
-  [ -f "$TD" ] && [ "$thave" = "sha256:$(sha256sum "$TD" | cut -d' ' -f1)" ] \
-    || { echo "$TA on release v$VERSION is missing or differs from $TD" >&2; exit 1; }
+  # the transitional lynx-recorder 1.0 (the name before the rename) is the one file on release v1.0.0, whatever VERSION is:
+  # one version number, one file (it depends on lynx-studio >= 1.0.0, which every later version satisfies)
+  TA="lynx-recorder_1.0.${CODENAME}_all.deb"; TD="$W/$TA"
+  gh release download v1.0.0 -R "$REPO" -p "$TA" -D "$W"
   ln -s "$TD" "$R/scan/$TA"
   if [ -n "$FORGE" ]; then  # Lynx Forge, from its own release in this repo
     FA="lynx-forge_${FORGE}.${CODENAME}_amd64.deb"
@@ -42,7 +42,8 @@ for CODENAME in jammy noble; do
     ln -s "$FD" "$R/scan/$FA"
   fi
   ( cd "$R/scan" && apt-ftparchive packages . ) \
-    | sed -e "s|^Filename: \./lynx-forge_|Filename: ../forge-v$FORGE/lynx-forge_|" -e "s|^Filename: \./|Filename: ../v$VERSION/|" > "$R/Packages"
+    | sed -e "s|^Filename: \./lynx-forge_|Filename: ../forge-v$FORGE/lynx-forge_|" -e "s|^Filename: \./lynx-recorder_|Filename: ../v1.0.0/lynx-recorder_|" \
+          -e "s|^Filename: \./|Filename: ../v$VERSION/|" > "$R/Packages"
   gzip -9nk "$R/Packages"
   ( cd "$R" && apt-ftparchive -o APT::FTPArchive::Release::Origin="Lynx Robotics Lab" \
       -o APT::FTPArchive::Release::Label="Lynx Robotics Lab" -o APT::FTPArchive::Release::Suite="$CODENAME" \
