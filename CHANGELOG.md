@@ -8,7 +8,17 @@ then `packaging/publish-apt.sh X.Y.Z` to point the apt repository at it. Attach 
 (`packaging/build-rigpy-wheel.sh`) to the release too: Lynx Forge installs it.
 
 
-## [1.0.0] - unreleased
+## [1.0.0] - 2026-12-08
+
+### Added
+- **Design** (a window of its own: the **Design ↗** tab, Ctrl+6, or `lynx-studio --design`): plan a sensor rig on a
+  vehicle. The L200 and its sensors in four views (top, front, left, 3D); move a sensor with arrows, by dragging it across
+  the bodywork (Alt: along a level plane) or by typing its pose; the blind area within 10 m of the vehicle for objects
+  0.15 to 1.75 m tall, each lidar's car shadow, stereo-valid depth, a look through each camera; undo / redo; designs
+  saved as `.lynxrig` files; poses exported as JSON and pictures as PNG. It runs in its own process (Qt WebEngine), so a
+  graphics failure there cannot touch a recording; when the GPU start fails it opens with software rendering.
+- A splash screen while the app starts, and a faint Lynx Studio watermark in the 3D views and pictures (Settings can
+  hide it).
 
 ### Changed
 - **Lynx Recorder is now Lynx Studio.** The app, its command (`lynx-studio`; `lynx-recorder` still works), the package
