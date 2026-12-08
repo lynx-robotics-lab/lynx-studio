@@ -37,9 +37,33 @@ def splash(version):
     s = QSplashScreen(pm, Qt.WindowStaysOnTopHint)
     s.show()
     s.raise_()
+    # the window system maps and exposes it a few event rounds later: until then nothing is on screen, and the app's own
+    # start-up (which does not return to the event loop) would keep it blank until it closes. Wait for it (0.5 s at most).
+    import time
     from PySide6.QtWidgets import QApplication
-    QApplication.processEvents()
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 0.5:
+        QApplication.processEvents()
+        w = s.windowHandle()
+        if w is not None and w.isExposed():
+            s.repaint()
+            QApplication.processEvents()
+            break
+        time.sleep(0.005)
+    s.shown_at = time.monotonic()
     return s
+
+
+def finish(s, win, at_least=1.2):
+    """Close the splash once `win` is up, but not before it has been seen for `at_least` seconds (a fast start
+    would otherwise only flash it)."""
+    import time
+    from PySide6.QtCore import QTimer
+    left = at_least - (time.monotonic() - getattr(s, 'shown_at', 0.0))
+    if left <= 0:
+        s.finish(win)
+    else:
+        QTimer.singleShot(int(left * 1000), lambda: s.finish(win))
 
 
 def watermark(p, w, h, corner='br', margin=14, lift=0):

@@ -174,7 +174,7 @@ def main(argv=None):
     win = MainWindow(settings)
     win.show()
     if sp:
-        sp.finish(win)
+        brand.finish(sp, win)
     if not args.shots and win.settings.autostart_preview and win.rigd.view()['state'] == 'idle':
         win.rigd.start('preview')  # an adopted rigd (a recording that outlived the last UI) is left as it is
     if args.shots:

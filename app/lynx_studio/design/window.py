@@ -74,7 +74,7 @@ def run(argv, software=False):
             """The page is up: give it the theme and the watermark, close the splash."""
             self.themeChanged.emit(json.dumps({**{k: v for k, v in theme.T.items() if isinstance(v, str)}}))
             self.watermarkChanged.emit(settings.watermark)
-            splash.finish(self.win)
+            brand.finish(splash, self.win)
             if argv_file:
                 self._open(argv_file)
             shot = os.environ.get('LYNX_DESIGN_SHOT')  # checks and README pictures: grab the window once it has drawn, then quit
