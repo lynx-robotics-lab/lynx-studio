@@ -1,7 +1,8 @@
 """Livox -> Hesai self-calibration: a port of hesai_livox/calibrate.py that takes arrays instead of ROS topics.
 
-Both clouds are cropped to the vertical band the two lidars share, then several starting guesses (the current
-extrinsic, FPFH+RANSAC, a yaw sweep) are each refined by coarse-to-fine generalized ICP; the best fit at 10 cm wins.
+Both clouds are cropped by range only (0.5–30 m), so the lidars may be mounted any way up: tilted, sideways, upside
+down. Several starting guesses (the current extrinsic, FPFH+RANSAC feature matches that assume nothing about the mount,
+a yaw sweep for the common level case) are each refined by coarse-to-fine generalized ICP; the best fit at 10 cm wins.
 `Job` runs `register` in a spawned process, so the GUI never blocks on open3d. No Qt in here: the child imports it.
 """
 import multiprocessing as mp
@@ -12,19 +13,17 @@ from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation as R
 
 N_HESAI, N_LIVOX = 10, 30  # frames wanted: ~1 s of Hesai (10 Hz), ~3 s of Livox (10 Hz here)
-# Pandar40P sees -25..+15 deg, Mid-360 sees -7..+52 deg; only the band in between is seen by both.
-EL_MIN, EL_MAX = np.radians(-10), np.radians(18)  # ponytail: assumes both mounted roughly level
 VOXEL, COARSE, FIT_M = 0.08, 0.25, 0.10
 KEYS = ('x', 'y', 'z', 'roll', 'pitch', 'yaw')
 AGREE_DEG, AGREE_M, TOP = 2.0, 0.05, 5  # a start "agrees" when it is this close to the best, among the TOP fits
 
 
 def band(p):
-    """The points of (N,3) `p` between 0.5 and 30 m whose elevation is inside the shared band."""
+    """The points of (N,3) `p` between 0.5 and 30 m. (No elevation band: that held only for level mounts; a Mid-360
+    pitched 35 deg forward sees a band the Hesai's does not overlap, and the fit landed 60 cm off.)"""
     p = np.asarray(p, np.float64)
     r = np.linalg.norm(p, axis=1)
-    el = np.arctan2(p[:, 2], np.hypot(p[:, 0], p[:, 1]))
-    return p[(r > 0.5) & (r < 30) & (el > EL_MIN) & (el < EL_MAX)]
+    return p[(r > 0.5) & (r < 30)]
 
 
 def to_T(e):
@@ -74,15 +73,16 @@ def register(hesai, livox, current=None, progress=None):
     say(0.0, 'Preparing clouds')
     tgt, src = prep(band(hesai), VOXEL, o3d), prep(band(livox), VOXEL, o3d)
     if len(tgt.points) < 100 or len(src.points) < 100:
-        raise ValueError(f'too few points in the band both lidars see (Hesai {len(tgt.points)}, Livox {len(src.points)}). '
+        raise ValueError(f'too few lidar points between 0.5 and 30 m (Hesai {len(tgt.points)}, Livox {len(src.points)}). '
                          'Face walls or objects within about 10 m, and check that both lidars are running.')
     inits = {'current': to_T(current)} if current else {}
     v = COARSE  # global registration on coarser clouds
     s2, t2 = prep(band(livox), v, o3d), prep(band(hesai), v, o3d)
     feat = lambda c: O.compute_fpfh_feature(c, o3d.geometry.KDTreeSearchParamHybrid(v * 5, 100))
     fs, ft = feat(s2), feat(t2)
-    for i in range(3):
-        say(0.02 + 0.06 * i, f'Feature matching {i + 1} / 3')
+    for i in range(6):  # the only starts that assume nothing about the mount: a few more of them
+        o3d.utility.random.seed(i)
+        say(0.02 + 0.03 * i, f'Feature matching {i + 1} / 6')
         inits[f'ransac{i}'] = O.registration_ransac_based_on_feature_matching(
             s2, t2, fs, ft, True, v * 1.5, O.TransformationEstimationPointToPoint(False), 3,
             [O.CorrespondenceCheckerBasedOnEdgeLength(0.9), O.CorrespondenceCheckerBasedOnDistance(v * 1.5)],

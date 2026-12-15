@@ -13,7 +13,7 @@ SSHOPT="${SSHOPT:-}"  # extra ssh options, e.g. SSHOPT="-i ~/.ssh/key -o Identit
 TAG="$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- app core || echo .dirty)"
 
 ssh $SSHOPT "$HOST" "mkdir -p $D/bin"
-rsync -e "ssh $SSHOPT" -a --delete --exclude __pycache__ app/lynx_studio/ "$HOST:$D/lynx_studio/"
+rsync -e "ssh $SSHOPT" -a --delete --exclude __pycache__ --exclude node_modules app/lynx_studio/ "$HOST:$D/lynx_studio/"
 ssh $SSHOPT "$HOST" "sed -i 's/^__version__ = \"\\([^\"+]*\\).*\"/__version__ = \"\\1+dev.$TAG\"/' $D/lynx_studio/__init__.py"
 if [ "${2:-}" = --rigd ]; then
   (cd core && cargo build --release -q -p rigd)

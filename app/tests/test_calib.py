@@ -72,7 +72,7 @@ def test_job_runs_in_another_process_and_reports_errors(hesai_frame):
     j = engine.Job(np.zeros((10, 3)), np.zeros((10, 3)))
     ev = []
     wait_until(lambda: ev.extend(j.poll()) or j.finished, 60)
-    assert ev[-1][0] == 'error' and 'Too few points in the band both lidars see' in ev[-1][1]
+    assert ev[-1][0] == 'error' and 'Too few lidar points between 0.5 and 30 m' in ev[-1][1]
     noisy = hesai_frame + np.random.default_rng(2).normal(0, 0.01, hesai_frame.shape)
     j = engine.Job(noisy, noisy)  # identical clouds: the identity is a perfect answer
     ev = []

@@ -193,12 +193,12 @@ class CalibScreen(QWidget):
         vh.setContentsMargins(18, 18, 18, 8)
         vh.setSpacing(1)
         for v in (self.cur_view, self.cand_view):
-            v.dist = 14.0  # the shared band is a room, not the 25 m rings
+            v.dist = 14.0  # the clouds within a room, not the 25 m rings
         vh.addWidget(self.cur_view)
         vh.addWidget(self.cand_view)
         self.timeline = Timeline()
         self.seg_label = L('', 'meta')
-        self.note = L('Top-down view of the band both lidars see. Percent = Livox points within 10 cm of a Hesai surface.', 'note', wrap=True)
+        self.note = L('Top-down view of both lidar clouds (0.5–30 m). Percent = Livox points within 10 cm of a Hesai surface.', 'note', wrap=True)
         left = V(views, self.note, self.timeline, self.seg_label, spacing=0, margins=(0, 0, 0, 14))
         left.setStretch(0, 1)
         left.setAlignment(self.note, Qt.AlignLeft)

@@ -40,6 +40,8 @@ def save_view(serial, v):
         utc = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
         np.savez_compressed(d / f'{serial}-{utc}.npz', depth=v['depth'], K=v['K'], lidar=v['lidar'].astype(np.float32),
                             img=v['img'], board_R=b['R'] if b else np.zeros(0), board_t=b['t'] if b else np.zeros(0),
+                            down_cam=v.get('down_cam') if v.get('down_cam') is not None else np.zeros(0),
+                            down_lidar=v.get('down_lidar') if v.get('down_lidar') is not None else np.zeros(0),
                             board=json.dumps(board.asdict(v['spec'])) if v['spec'] is not None else '')
         for old in sorted(d.glob('*.npz'))[:-KEEP_VIEWS]:
             old.unlink()
@@ -168,6 +170,9 @@ class ScenePage(QWidget):
             hes = self.st.hes = apply(Ti, by['hes'])
         if liv is not None or hes is not None:
             self.st.acc.add(time.monotonic(), np.empty((0, 3)) if liv is None else liv, hes)
+        imu = f.get('imu')  # the Livox IMU's recent samples: at rest its accelerometer points up (Livox frame)
+        if imu is not None and len(imu['acc']):
+            self.st.lidar_down = -np.mean(imu['acc'][-200:], 0)
 
     def lidar(self):
         now = time.monotonic()
@@ -257,8 +262,10 @@ class ScenePage(QWidget):
         self.busy = True
         self.say('Preparing the view…')
         # the lidar of the last LIDAR_S, which covers the snapshots (not the moment before the click)
+        # down in both frames (measured, not a layout): settles a scene that fits upright and upside down
+        down_cam = scene.down_from_quat(zed_status(st.serial).get('imu_quat_xyzw'))
         submit(self.pool, self._done, ('view', st.serial), scene.make_view, s['depths'], s['img'], K, self.lidar(),
-               board.from_dict(self.settings.board))
+               board.from_dict(self.settings.board), down_cam, getattr(st, 'lidar_down', None))
         self.refresh()
 
     def clear(self):
@@ -283,11 +290,10 @@ class ScenePage(QWidget):
             elif ev[0] == 'done':
                 st.result = ev[1]
                 r = st.result
-                far = r['prior_cm'] > scene.WARN_M * 100 or r['prior_tilt_deg'] > scene.WARN_DEG
-                self.say('Solved, but few starts agree: the scene may not pin the pose down. Add a view with the lander moved.'
-                         if r['agree'] < 3 else
-                         'Solved, far from the measured layout: accept only if the overlay sits on the edges and the board check is small.'
-                         if far else 'Solved. Check the overlay and the numbers, then accept.', 'warn' if far or r['agree'] < 3 else 'ok')
+                weak = r['agree'] < 3 or r['rival'] > 0.5  # few starts agree, or another pose fits half as well
+                self.say('Solved, but the scene only just pins the pose down: check the overlay sits on the edges, or add '
+                         'a view with the scene changed.' if weak else
+                         'Solved. Check the overlay and the numbers, then accept.', 'warn' if weak else 'ok')
             else:
                 self.say(f'Solve failed: {ev[1]}', 'warn')
         if st.job.finished:
@@ -364,9 +370,11 @@ def result_text(r):
              f"MATCHED      {r['good']:,} of {r['seen']:,} lidar pts off the floor ({100 * r['good'] / max(1, r['seen']):.0f} %)",
              f"DEPTH RMS    {r['rms_mm']:.1f} mm" if r['rms_mm'] is not None else 'DEPTH RMS    —',
              f"STARTS AGREE {r['agree']} / {r['starts']}",
-             f"FROM LAYOUT  {r['prior_cm']:.1f} cm, tilt {r['prior_tilt_deg']:.1f}°"
-             + ('  (FAR: check the overlay)' if r['prior_cm'] > scene.WARN_M * 100 or r['prior_tilt_deg'] > scene.WARN_DEG else ''),
-             "             {:+.1f} right  {:+.1f} down  {:+.1f} forward cm".format(*r['prior_vec_cm']),
+             f"NEXT BEST    {100 * r['rival']:.0f} % of the matches (a clearly different pose)",
+             f"APART        {r['offset_cm']:.1f} cm, the Livox from the camera",
+             (f"GRAVITY      the IMUs agree on down within {r['gravity_deg']:.1f}°" if r.get('gravity_deg') is not None
+              else "GRAVITY      not used (views without IMU data)"),
+             "             {:+.1f} right  {:+.1f} down  {:+.1f} forward cm".format(*(T[:3, 3] * 100)),
              f"LIVOX X      {side(r['livox_x_deg'])} of the camera's view"]
     if r['hesai_0_deg'] is not None:
         lines.append(f"HESAI 0°     {side(r['hesai_0_deg'])} of the camera's view")

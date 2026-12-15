@@ -1,5 +1,7 @@
 """Scene (depth) calibration on a ray-cast room: floor, walls, a lander-sized box and a crate, seen by a ZED depth map
-and a 360° lidar at a known T; the solver must find T from its heading search, and refuse a floor-only scene."""
+and a 360° lidar at a known T. No layout is assumed: the solver must find T for a level rig, a Livox pitched 35° forward
+with the camera underneath, and an upside-down Livox (with the IMUs' down, and without it), and refuse a floor-only
+scene and IMUs that disagree."""
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
@@ -52,11 +54,31 @@ def lidar_scan(T, boxes, walls=True, rng=None):
     return p + (rng or np.random.default_rng(0)).normal(0, 0.01, p.shape)
 
 
-def true_T():
-    T = S.prior(52)  # between two 15° starts
-    T[:3, :3] = T[:3, :3] @ Rotation.from_euler('xy', [2.0, -1.5], degrees=True).as_matrix()
-    T[:3, 3] += [0.02, -0.03, 0.04]
+LEVEL = np.array([[0., -1, 0], [0, 0, -1], [1, 0, 0]])  # a level Livox (z up) seen from a level camera (y down)
+
+
+def true_T(mount=None, offset=(0.08, -0.2, -0.12)):
+    """Lidar -> camera: a level rig, the Livox's x turned 52° to the camera's left, a little off level; `mount`
+    (euler xyz, degrees, of the Livox in its level frame) tilts or flips the Livox; `offset` is where it sits (camera
+    frame, m)."""
+    T = np.eye(4)
+    T[:3, :3] = LEVEL @ Rotation.from_euler('z', 52, degrees=True).as_matrix() @ Rotation.from_euler('xy', [2.0, -1.5], degrees=True).as_matrix()
+    if mount is not None:
+        T[:3, :3] = T[:3, :3] @ Rotation.from_euler('xyz', mount, degrees=True).as_matrix()
+    T[:3, 3] = offset
     return T
+
+
+def downs(T, rng=None):
+    """Down in the camera frame (y) and in the lidar frame, as the IMUs would give it (about 0.5° of error)."""
+    dc = np.array([0., 1, 0])
+    dl = T[:3, :3].T @ dc + (rng or np.random.default_rng(3)).normal(0, 0.008, 3)
+    return dc, dl / np.linalg.norm(dl)
+
+
+def err(res, T):
+    return (np.degrees(np.linalg.norm(Rotation.from_matrix(res['T'][:3, :3] @ T[:3, :3].T).as_rotvec())),
+            np.linalg.norm(res['T'][:3, 3] - T[:3, 3]))
 
 
 def test_recovers_T_from_a_room_scene():
@@ -66,9 +88,43 @@ def test_recovers_T_from_a_room_scene():
     res = S.solve([v], T_lh=np.eye(4))
     err_deg = np.degrees(np.linalg.norm(Rotation.from_matrix(res['T'][:3, :3] @ T[:3, :3].T).as_rotvec()))
     assert err_deg < 0.3 and np.linalg.norm(res['T'][:3, 3] - T[:3, 3]) < 0.01, (err_deg, res['T'][:3, 3] - T[:3, 3])
-    assert res['good'] >= S.MIN_GOOD and res['agree'] >= 2 and res['prior_cm'] < 6
+    assert res['good'] >= S.MIN_GOOD and res['agree'] >= 2 and res['gravity_deg'] is None
     assert abs(res['livox_x_deg'] - (-52)) < 1  # lidar x was turned 52° to the camera's left
     assert abs(res['hesai_0_deg'] - (-52 - 90)) < 1 and res['boards'] == [None]  # T_lh = I: the Hesai's 0° (its y) is 90° left of x
+
+
+@pytest.mark.parametrize('mount, offset', [
+    (None, (0.08, -0.2, -0.12)),  # the level rig
+    ((0, 35, 0), (0.0, -0.15, 0.03)),  # the Livox pitched 35° forward, the camera 15 cm underneath it
+    ((180, 0, 0), (0.1, 0.12, -0.05)),  # the Livox upside down, below the camera
+])
+def test_any_layout_with_the_imus(mount, offset):
+    T = true_T(mount, offset)
+    dc, dl = downs(T)
+    v = S.make_view([render_depth(BOXES)], np.zeros((H, W, 3), np.uint8), K, lidar_scan(T, BOXES), down_cam=dc, down_lidar=dl)
+    res = S.solve([v])
+    e_deg, e_m = err(res, T)
+    assert e_deg < 0.5 and e_m < 0.015, (mount, e_deg, e_m)
+    assert res['gravity_deg'] < 2 and res['rival'] < S.AMBIG
+
+
+def test_imus_that_disagree_are_refused():
+    """Down from the camera's IMU 40° off what the lidar's implies (a wrong IMU, a moving rig): no pose is kept."""
+    T = true_T()
+    dc, dl = downs(T)
+    dc = Rotation.from_euler('z', 40, degrees=True).apply(dc)
+    v = S.make_view([render_depth(BOXES)], np.zeros((H, W, 3), np.uint8), K, lidar_scan(T, BOXES), down_cam=dc, down_lidar=dl)
+    with pytest.raises(ValueError):
+        res = S.solve([v])
+        assert err(res, T)[0] < 0.5  # not reached unless a pose was kept: then it must at least be right
+
+
+def test_down_from_the_zed_quaternion():
+    """The ZED's fused orientation (camera -> gravity-aligned world, image frame): down = R^T (0, 1, 0); checked against
+    its accelerometer on the 2026-12-05 recordings (0.1° apart; R (0, 1, 0) was 4–6° off)."""
+    q = Rotation.from_euler('x', 10, degrees=True)  # pitched 10° about the camera's x
+    d = S.down_from_quat(q.as_quat())
+    assert np.allclose(d, q.as_matrix().T @ [0, 1, 0]) and abs(np.degrees(np.arccos(d[1])) - 10) < 1e-6
 
 
 def test_camera_at_floor_level_with_only_the_lander(monkeypatch):
@@ -80,15 +136,16 @@ def test_camera_at_floor_level_with_only_the_lander(monkeypatch):
                                                                for x in (-0.45, 0.35) for z in (2.1, 2.6)]
     T = true_T()
     d = render_depth(lander, walls=False) + np.random.default_rng(1).normal(0, 0.01, (H, W)).astype(np.float32)
-    res = S.solve([S.make_view([d], np.zeros((H, W, 3), np.uint8), K, lidar_scan(T, lander, walls=False))])
+    dc, dl = downs(T)  # this scene is too weak without the IMUs' down (7.7° off): views carry it now
+    res = S.solve([S.make_view([d], np.zeros((H, W, 3), np.uint8), K, lidar_scan(T, lander, walls=False), down_cam=dc, down_lidar=dl)])
     err_deg = np.degrees(np.linalg.norm(Rotation.from_matrix(res['T'][:3, :3] @ T[:3, :3].T).as_rotvec()))
-    assert err_deg < 1.0 and np.linalg.norm(res['T'][:3, 3] - T[:3, 3]) < 0.025 and res['agree'] >= 3, (err_deg, res['T'][:3, 3] - T[:3, 3])
+    assert err_deg < 1.0 and np.linalg.norm(res['T'][:3, 3] - T[:3, 3]) < 0.025 and res['rival'] < S.AMBIG, (err_deg, res['T'][:3, 3] - T[:3, 3])
 
 
 def test_floor_only_scene_is_refused():
     T = true_T()
     v = S.make_view([render_depth([], walls=False)], np.zeros((H, W, 3), np.uint8), K, lidar_scan(T, [], walls=False))
-    with pytest.raises(ValueError, match='off the floor'):
+    with pytest.raises(ValueError, match='off the dominant plane'):
         S.solve([v])
 
 
