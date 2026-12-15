@@ -366,6 +366,8 @@ def heavy_text(st):
 
 def depth_note(st, now_ns=None):
     """What the depth pane says while it has no depth map, from the camera's status."""
+    if st and st.get('state') == 'failed' and st.get('error'):  # e.g. not plugged in: say why, not just "not running"
+        return f"CAMERA FAILED\n{st['error']}"
     if not st or st.get('state') != 'running':
         return 'CAMERA NOT RUNNING'
     state = st.get('depth', 'off')

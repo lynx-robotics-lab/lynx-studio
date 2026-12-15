@@ -217,6 +217,8 @@ def test_cell_status_texts():
     assert C.depth_note(st, now_ns=3_400_000_000) == 'OPENING CAMERA WITH NEURAL PLUS DEPTH…  2 S'
     assert C.depth_note({**st, 'depth': 'preparing'}).startswith('PREPARING NEURAL PLUS MODEL…')
     assert C.depth_note({**st, 'depth': 'paused'}) == 'DEPTH PAUSED WHILE RECORDING' and C.depth_note(None) == 'CAMERA NOT RUNNING'
+    gone = {'state': 'failed', 'error': 'camera S/N 35084019 not found (unplugged, or open in another program such as ZED Explorer)'}
+    assert C.depth_note(gone) == 'CAMERA FAILED\n' + gone['error']  # says why (a camera that is not plugged in), not just "not running"
     ok = {'depth_fps': 15.0, 'depth_hz_target': 15, 'fps': 29.9, 'fps_target': 30}
     assert C.heavy_text(ok) is None
     assert C.heavy_text({**ok, 'depth_fps': 6.0}).startswith('DEPTH TOO HEAVY') and C.heavy_text({**ok, 'fps': 24.0})
