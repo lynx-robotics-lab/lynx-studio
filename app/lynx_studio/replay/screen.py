@@ -3,10 +3,12 @@ from datetime import datetime, timezone
 
 import numpy as np
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHBoxLayout, QSplitter, QVBoxLayout, QWidget
 
-from ..viewport import VERTEX, PointViewport
+from ..viewport import VERTEX, PointViewport, pack
 from ..widgets import div, panel
+from .camera import ReplayCamera
 from .imu_strip import ImuStrip
 from .library import Library
 from .player import HESAI, LIVOX, Player
@@ -36,7 +38,14 @@ class ReplayScreen(QWidget):
         v = QVBoxLayout(center)
         v.setContentsMargins(18, 18, 18, 18)
         v.setSpacing(1)
-        v.addWidget(self.view, 1)
+        self.camera, self.zed_cloud = ReplayCamera(), None  # the recording's ZED, beside the 3D view
+        self.camera.cloud.connect(self.on_cloud)
+        split = QSplitter(Qt.Horizontal)
+        split.addWidget(self.view)
+        split.addWidget(self.camera)
+        split.setChildrenCollapsible(False)
+        split.setSizes([700, 500])
+        v.addWidget(split, 1)
         for w in (self.timeline, tr, self.imu):
             v.addWidget(w)
         h = QHBoxLayout(self)
@@ -88,6 +97,8 @@ class ReplayScreen(QWidget):
         self.view.set_layers([], np.empty(0, VERTEX))
         self.imu.set_data(None, 0)
         self.timeline.set_index(ix if ok else None)
+        self.zed_cloud = None
+        self.camera.set_session(ix if ok else None)
         self.library.select(str(ix.path) if ok else None)  # after a failure nothing is loaded, so nothing is marked
         self.transport.set_active(ok and ix.n > 0)
         if ok and ix.n:
@@ -102,7 +113,9 @@ class ReplayScreen(QWidget):
 
     def on_frame(self, f):
         liv = self.player.source != HESAI
-        self.view.set_layers(f['layers'], f['packed'], f['t_ns'] / 1e9)
+        self.last_frame = f
+        self.camera.show_frame(f, self.player.extrinsic)
+        self.draw_layers()
         if f.get('error'):
             self.view.set_tag('DECODE ERROR', f['error'][:40].upper(), 'warn')
         elif self.player.ix and self.player.ix.no_correction:
@@ -121,3 +134,18 @@ class ReplayScreen(QWidget):
                               f"FRAME / {f['n']}   ·   {timecode(f['t_ns'])} {f['clock']}", 'fg3')
         self.timeline.set_playhead(f['t_host'])
         self.imu.set_data(f['imu'], f['imu_t'])
+
+    def on_cloud(self, xyz, rgb):
+        """The camera's depth as a coloured cloud (the 3D view's frame), or None when CAMERA IN 3D went off."""
+        self.zed_cloud = None if xyz is None else (xyz, rgb)
+        self.draw_layers()
+
+    def draw_layers(self):
+        f = getattr(self, 'last_frame', None)
+        if f is None:
+            return
+        if self.zed_cloud is None:
+            self.view.set_layers(f['layers'], f['packed'], f['t_ns'] / 1e9)
+        else:  # the frame's packed lidar plus the camera cloud: packed again here
+            zed = [('zed', self.zed_cloud[0], None, self.zed_cloud[1])]  # its own colours: the lidar's packing stays
+            self.view.set_layers(f['layers'] + zed, np.concatenate([f['packed'], pack(zed, {})]), f['t_ns'] / 1e9)
