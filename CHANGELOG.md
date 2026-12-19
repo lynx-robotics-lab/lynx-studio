@@ -9,6 +9,27 @@ then `packaging/publish-apt.sh X.Y.Z` to point the apt repository at it. Attach 
 
 
 
+## [1.0.2] - 2026-12-19
+
+### Added
+- **Replay shows the recorded ZED** beside the 3D view, in step with the lidar as you play, step or seek. **Lidar on
+  the image** draws the lidar points onto the camera picture through the camera-lidar calibration; **Camera in 3D** adds
+  the camera's depth, recomputed from the recording on the GPU, as a coloured cloud next to the lidar. The caption says
+  how far the camera frame is from the lidar frame, or that the camera dropped frames there. The CALIBRATION switch
+  (as recorded / latest) applies to the camera too. Replay's depth is ULTRA: checked against the lidar it was within
+  1 %, where the neural modes read 4-16 % too near.
+
+### Changed
+- **Camera-lidar calibration works with any rig layout**: it no longer assumes the old mount (camera beside the Livox,
+  level). It searches every orientation, uses both IMUs' gravity when the views carry it, and refuses an answer when a
+  clearly different pose fits almost as well (a room can fit upside down), instead of returning the wrong one. The result
+  shows the next-best fit and how far apart it is, and the gravity agreement.
+- Livox-Hesai calibration no longer assumes a level Livox: any tilt or heading.
+
+### Fixed
+- A camera that failed to start (for example unplugged) said only that depth had not come; its depth pane now gives the
+  reason.
+
 ## [1.0.1] - 2026-12-08
 
 ### Fixed
