@@ -307,6 +307,7 @@ def test_camera_page_says_the_step_it_is_at(qapp, xdg, monkeypatch):
     win, scr, page, _ = calib_page(qapp, xdg, monkeypatch, cv2.cvtColor(render(R0, t0), cv2.COLOR_GRAY2BGR))
     win.go(2)
     scr.set_mode(1)
+    assert scr.mode.group.checkedId() == 1  # the switch names the page shown, however it was chosen
     main = lambda: [b.text() for b in (page.way.button, page.capture_b, page.solve_b, page.drop_b, page.reject_b,
                                        page.accept_b) if b.objectName() == 'primary' and not b.isHidden()]
     assert page.head.title_l.text() == 'Waiting for the camera' and not page.capture_b.isEnabled()

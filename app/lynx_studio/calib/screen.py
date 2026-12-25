@@ -265,6 +265,7 @@ class CalibScreen(QWidget):
 
     def set_mode(self, i):
         self.win.calib_mode = i
+        self.mode.group.button(i).setChecked(True)
         for stack in (self.pages, self.sides, self.bars):
             stack.setCurrentIndex(i)
 
