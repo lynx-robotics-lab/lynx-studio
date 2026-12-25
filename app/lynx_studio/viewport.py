@@ -124,6 +124,7 @@ class PointViewport(QOpenGLWidget):
         self.decay_buf, self.panel = DecayBuffer(), None
         self.sourceChanged.connect(lambda _: self.decay_buf.clear())  # the old source's frames must not linger
         self.readout, self.tag = None, None  # (big, caption, colour token), (label, value, colour token)
+        self.hud = True  # False: the owner shows the tag and readout itself
         self._drag, self.gl = None, None
         self.gl_msg = None  # QLabel shown instead of points when OpenGL 3.3 is unavailable
         self.legend = None
@@ -409,7 +410,7 @@ class PointViewport(QOpenGLWidget):
         W, Hh = self.width(), self.height()
         mono = lambda s: QFont(MONO, s)
         top = self.controls.geometry().bottom() + 6 if self.controls else 0  # tag goes under the toggles
-        if self.tag:  # the toggles have their own track; the tag needs a scrim to stay legible over points
+        if self.tag and self.hud:  # the toggles have their own track; the tag needs a scrim to stay legible over points
             hold = top + 60
             fade = hold + 40
             g = QLinearGradient(0, 0, 0, fade)
@@ -428,7 +429,7 @@ class PointViewport(QOpenGLWidget):
             p.setPen(QColor(T[col]))
             p.drawText(16, top + 54, value)
         right = W  # counts stop short of the readout so narrow (split) views do not overlap
-        if self.readout:
+        if self.readout and self.hud:
             big, cap, col = self.readout
             right = W - 18 - max(QFontMetrics(mono(28)).horizontalAdvance(big),
                                  QFontMetrics(mono(8)).horizontalAdvance(cap)) - 24
@@ -444,7 +445,7 @@ class PointViewport(QOpenGLWidget):
             p.setFont(mono(8))
             p.setPen(QColor(T['fg3']))
             p.drawText(16, Hh - 16, QFontMetrics(mono(8)).elidedText(text, Qt.ElideRight, max(0, right - 16)))
-        brand.watermark(p, W, Hh, lift=66 if self.readout else 0)  # above the readout in the bottom-right corner
+        brand.watermark(p, W, Hh, lift=66 if self.readout and self.hud else 0)  # above the readout in the bottom-right corner
         p.end()
 
 

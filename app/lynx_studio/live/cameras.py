@@ -696,6 +696,7 @@ class CamerasWorkspace(QWidget):
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setWidget(self.rows)
         self.scroll.setMinimumWidth(320)
+        self.scroll.setStyleSheet('QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }')
         self.cloud = PointViewport(legend=False, counts=True, controls=False, flat_only=True)
         self.cloud.setMinimumSize(240, 200)
         self.cloud.set_view_state({'yaw': math.pi, 'pitch': 0.3, 'dist': 3.5, 'center': np.array([1.5, 0.0, 0.0])})  # behind the camera
