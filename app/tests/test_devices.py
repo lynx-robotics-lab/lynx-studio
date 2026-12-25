@@ -1,4 +1,4 @@
-"""Devices screen: IP validation, settings round-trip, tiles with and without rigd, the configure dialog."""
+"""Connect screen: IP validation, settings round-trip, sensor rows with and without rigd, the dialogs, Stop / Start."""
 
 import time
 
@@ -42,11 +42,10 @@ def test_idle_shows_configured_ips_and_not_connected(qapp, xdg):
     win.settings = scr.settings = s
     scr.on_view(view())
     h, l = (texts(scr.tiles[k]) for k in ('hesai', 'livox'))
-    assert 'NOT CONNECTED' in h and '10.0.0.2' in h and 'UDP 2368' in h and 'PTC 9347' in h
-    assert 'NOT CONNECTED' in l and '10.0.0.3' in l and '10.0.0.1' in l and 'UDP 56301' in l and 'UDP 56401' in l
-    assert h.count('—') == 3 and l.count('—') == 2  # spin, firmware, clock / serial, fw type: nothing known, nothing invented
-    add = next(b for b in scr.findChildren(QPushButton) if 'Add sensor' in b.text())
-    assert not add.isEnabled() and add.toolTip() == 'More sensor types come in later builds'
+    assert 'Not connected' in h and '10.0.0.2' in h and 'UDP 2368' in h and 'PTC 9347' in h
+    assert 'Not connected' in l and '10.0.0.3' in l and '10.0.0.1' in l and 'UDP 56301' in l and 'UDP 56401' in l
+    assert h.count('Unknown') == 3 and l.count('Unknown') == 2 and '—' not in ''.join(h + l)  # spin, firmware, clock / serial, fw type: nothing known, nothing invented
+    assert 'More sensor types come in later builds.' in texts(scr)  # no dead "Add a sensor" button
     for mode in ('Black', 'White'):
         win.build(mode)
         assert win.grab().width() > 0
@@ -61,13 +60,13 @@ def test_tiles_show_rigd_sensor_meta_in_preview_and_record(qapp, xdg):
     for mode in ('preview', 'record'):
         scr.on_view(view('running', mode, raw, None, 7))
         h, l = (texts(scr.tiles[k]) for k in ('hesai', 'livox'))
-        assert '● CONNECTED' in h and '4.51' in h and '600 RPM' in h and 'PTP' in h and 'RETURN' not in h
-        assert 'NO DATA' in l and '47MDN6D0030771' in l and '1' in l
+        assert 'Connected' in h and '4.51' in h and '600 RPM' in h and 'PTP' in h and 'Return mode' not in h
+        assert 'No data' in l and '47MDN6D0030771' in l and '1' in l
     raw['sensors']['hesai'].update(spin_rpm=None, spin_code='3', return_mode='Last')
     scr.on_view(view('running', 'preview', raw, None, 7))
-    assert 'CODE 3' in texts(scr.tiles['hesai']) and 'Last' in texts(scr.tiles['hesai'])
+    assert 'Code 3' in texts(scr.tiles['hesai']) and 'Last' in texts(scr.tiles['hesai'])
     scr.on_view(view())  # nothing running: no value is kept from before
-    assert 'NOT CONNECTED' in texts(scr.tiles['hesai']) and '4.51' not in texts(scr.tiles['hesai'])
+    assert 'Not connected' in texts(scr.tiles['hesai']) and '4.51' not in texts(scr.tiles['hesai'])
     win.close()
 
 
@@ -76,9 +75,9 @@ def test_tile_rebuilds_rows_only_when_they_change(qapp, xdg):
     t = scr.tiles['hesai']
     t.set_rows('NO DATA', False, (('A', '1'),))
     first = t.findChildren(QLabel)
-    t.set_rows('● CONNECTED', True, [('A', '1')])
-    assert t.findChildren(QLabel) == first and t.status.text() == '● CONNECTED'
-    t.set_rows('● CONNECTED', True, [('A', '2')])
+    t.set_rows('Connected', True, [('A', '1')])
+    assert t.findChildren(QLabel) == first and t.status.text() == 'Connected'
+    t.set_rows('Connected', True, [('A', '2')])
     assert t.findChildren(QLabel) != first
     win.close()
 
@@ -92,7 +91,7 @@ def test_save_round_trips_and_restarts_only_a_preview(qapp, xdg, monkeypatch):
     scr.save(ips, restart=True)
     assert not calls  # a recording is never restarted
     assert (Settings().hesai_ip, Settings().livox_ip, Settings().host_ip) == ips  # a fresh Settings reads it back from disk
-    assert win.ips_pending_pid == 5 and 'RESTARTS' in scr.pending.text()
+    assert win.ips_pending_pid == 5 and 'restart' in scr.pending.text()
     monkeypatch.setattr(scr.rigd, 'view', lambda: view('running', 'preview', pid=6))
     scr.save(ips, restart=True)
     assert calls == [1]
@@ -139,7 +138,7 @@ def test_configure_button_opens_dialog_on_its_sensor(qapp, xdg, monkeypatch, sid
         seen.append((type(d), d.focusWidget() is d.edits[sid]))
         d.reject()
     QTimer.singleShot(0, close_dialog)
-    next(b for b in scr.tiles[sid].findChildren(QPushButton) if b.text() == 'Configure').click()
+    next(b for b in scr.tiles[sid].findChildren(QPushButton) if b.text() == 'Settings').click()
     assert errors == [] and seen == [(D.IpDialog, True)]
     win.close()
 
@@ -148,7 +147,7 @@ def test_sbg_tile_from_rigd_status(qapp, xdg):
     win, scr = build(qapp, xdg)
     scr.on_view(view())
     t = texts(scr.tiles['sbg'])
-    assert 'NOT CONNECTED' in t and 'AUTO' in t and not scr.tiles['sbg'].notes.isVisibleTo(scr.tiles['sbg'])
+    assert 'Not connected' in t and 'Automatic' in t and not scr.tiles['sbg'].notes.isVisibleTo(scr.tiles['sbg'])
     sbg = {'connected': True, 'port': '/dev/ttyUSB0', 'baud': 921600, 'crc_errors': 0, 'bad_etx': 0, 'latency_timer_ms': 16,
            'rates': {'IMU_SHORT': 10.0},
            'gnss': {'fix': 'NO_SOLUTION', 'sv_used': 0, 'sv_tracked': 8, 'secondary_used': 6, 'secondary_tracked': 14,
@@ -156,12 +155,12 @@ def test_sbg_tile_from_rigd_status(qapp, xdg):
            'health': ['No GNSS fix: 0 satellites used', 'Serial latency 16 ms']}
     scr.on_view(view('running', 'preview', {'sbg': sbg}, None, 7))
     t = texts(scr.tiles['sbg'])
-    for want in ('● CONNECTED', '/dev/ttyUSB0', '921600', 'NO FIX', '0 / 8', '6 / 14', 'NOT SOLVED', '—', '0 ERRORS  ·  16 MS LATENCY', '10 HZ'):
+    for want in ('Live', '/dev/ttyUSB0', '921600', 'No fix', '0 / 8', '6 / 14', 'Not solved', 'Unknown', '0 errors, 16 ms latency', '10 Hz'):
         assert want in t, want
-    assert scr.tiles['sbg'].notes.text() == f'▲  No GNSS fix: 0 satellites used\n▲  Serial latency 16 ms\n▲  {D.NOT_PINNED}'
+    assert scr.tiles['sbg'].notes.text() == f'No GNSS fix: 0 satellites used\nSerial latency 16 ms\n{D.NOT_PINNED}'
     sbg['gnss'].update(heading_valid=True, heading_deg=91.25, heading_acc_deg=0.4, baseline_m=1.02)
     scr.on_view(view('running', 'preview', {'sbg': sbg}, None, 8))
-    assert '91.2° ±0.4  ·  1.02 M' in texts(scr.tiles['sbg'])
+    assert '91.2° ±0.4, antennas 1.02 m apart' in texts(scr.tiles['sbg'])
     win.close()
 
 
@@ -184,24 +183,26 @@ def test_zed_tile_from_usb_settings_and_rigd(qapp, xdg):
     assert D.zed_serials(scan, view(), s) == [32957407]
     status, live, rows, notes = D.zed_tile_info(32957407, scan, view(), s)
     r = dict(rows)
-    assert status == 'CONNECTED  ·  NOT RUNNING' and not live and notes == []
-    assert r['LINK'] == 'USB 3  ·  5 GB/S' and r['CONTROLLER / LOAD'] == '0000:00:14.0  /  111 OF ~350 MB/S' and r['SHARED WITH'] == 'USB Webcam'
-    assert r['MODE'] == 'HD720 @ 30 FPS' and r['MODEL / FIRMWARE'] == 'Unknown  /  —'
+    assert status == 'Connected' and not live and notes == []
+    assert r['USB link'] == 'USB 3, 5 Gb/s' and r['USB controller and load'] == '0000:00:14.0, 111 of about 350 MB/s'
+    assert r['Shares it with'] == 'USB Webcam'
+    assert r['Mode'] == 'HD720 at 30 fps' and r['Model and firmware'] == 'Unknown / Unknown'
     st = {'state': 'running', 'model': 'ZED 2i', 'fw': 1523, 'fps': 29.97, 'dropped': 2, 'imu_hz': 400.2,
           'temperature_c': {'imu': 36.4}, 'exposure_us': 8000, 'gain': 74, 'error': None, 'last_exit': None}
     status, live, rows, _ = D.zed_tile_info(32957407, scan, view('running', 'preview', {'zed': {'32957407': st}}, pid=7), s)
     r = dict(rows)
-    assert status == '● STREAMING' and live and r['MODEL / FIRMWARE'] == 'ZED 2i  /  1523'
-    assert r['FPS / DROPPED'] == '30.0  /  2' and r['IMU / TEMP'] == '400 HZ  /  36.4 °C' and r['EXPOSURE'] == '8.0 MS  ·  GAIN 74'
-    # a USB 2 link is a warning on the tile
+    assert status == 'Live' and live and r['Model and firmware'] == 'ZED 2i / 1523'
+    assert r['Frames a second, dropped'] == '30.0, 2 dropped' and r['IMU rate, temperature'] == '400 Hz, 36.4 °C'
+    assert r['Exposure, gain'] == '8.0 ms, gain 74'
+    # a USB 2 link is a warning on the row
     status, _, rows, notes = D.zed_tile_info(32957407, dict(scan, usb=zed_usb(speed=480)), view(), s)
-    assert dict(rows)['LINK'] == 'USB 2  ·  480 MB/S' and any('USB 2 link' in n for n in notes)
+    assert dict(rows)['USB link'] == 'USB 2, 480 Mb/s' and any('USB 2 link' in n for n in notes)
     # no SDK: said on the tile, the rest still works
     status, _, _, notes = D.zed_tile_info(32957407, {'sdk': False, 'cameras': [], 'usb': zed_usb(), 'error': None}, view(), s)
-    assert notes[0] == D.NO_SDK and status.startswith('CONNECTED')
+    assert notes[0] == D.NO_SDK and status == 'Connected'
     st = {'state': 'failed', 'error': 'camera S/N 32957407 not found', 'last_exit': None}
     status, live, _, notes = D.zed_tile_info(32957407, scan, view('running', 'preview', {'zed': {'32957407': st}}, pid=7), s)
-    assert (status, live, notes) == ('FAILED', False, ['camera S/N 32957407 not found'])
+    assert (status, live, notes) == ('Failed', False, ['camera S/N 32957407 not found'])
 
 
 def test_zed_tiles_on_screen_and_configure(qapp, xdg, monkeypatch):
@@ -213,13 +214,13 @@ def test_zed_tiles_on_screen_and_configure(qapp, xdg, monkeypatch):
                                           {'serial': 0, 'model': 'ZED 2i', 'state': 'NOT AVAILABLE', 'path': '/dev/video1'}],  # open: S/N 0
                  'usb': zed_usb(), 'error': None})
     assert list(scr.zed_tiles) == [32957407] and 'ZED 2i' in texts(scr.zed_tiles[32957407])
-    assert scr.grid.getItemPosition(scr.grid.indexOf(scr.zed_tiles[32957407]))[:2] == (1, 1)
+    assert scr.grid.getItemPosition(scr.grid.indexOf(scr.zed_tiles[32957407]))[:2] == (2, 0)  # one row per sensor now
     restarted = []
     monkeypatch.setattr(scr.rigd, 'restart_preview', lambda: restarted.append(1))
     scr.save_zed(32957407, 'HD1080', 15, True)
     assert win.settings.cameras == [{'serial': 32957407, 'resolution': 'HD1080', 'fps': 15, 'enabled': True}]
     assert win.settings.streams[-2:] == ['zed_32957407_frame', 'zed_32957407_imu'] and restarted == []  # no preview running
-    assert 'HD1080 @ 15 FPS' in texts(scr.zed_tiles[32957407])
+    assert 'HD1080 at 15 fps' in texts(scr.zed_tiles[32957407])
     scr.save_zed(32957407, 'HD1080', 15, False)
     assert not [n for n in win.settings.streams if n.startswith('zed_')]
     d = D.ZedDialog(scr, 32957407, win.settings.camera(32957407))
@@ -227,9 +228,10 @@ def test_zed_tiles_on_screen_and_configure(qapp, xdg, monkeypatch):
     assert [d.fps.itemText(i) for i in range(d.fps.count())] == ['15'] and d.values() == ('HD2K', 15, False)
     d.res.setCurrentText('VGA')
     assert [d.fps.itemText(i) for i in range(d.fps.count())] == ['15', '30', '60', '100'] and d.values()[1] == 15
-    # two cameras: a third row
+    # two cameras: a row each, the SBG under them
     scr.on_scan({'sdk': True, 'cameras': [{'serial': 1, 'model': 'MODEL.ZED2i', 'state': 'AVAILABLE', 'path': ''}], 'usb': zed_usb(), 'error': None})
-    assert list(scr.zed_tiles) == [32957407, 1] and scr.grid.getItemPosition(scr.grid.indexOf(scr.zed_tiles[1]))[:2] == (2, 0)
+    assert list(scr.zed_tiles) == [32957407, 1] and scr.grid.getItemPosition(scr.grid.indexOf(scr.zed_tiles[1]))[:2] == (3, 0)
+    assert scr.grid.getItemPosition(scr.grid.indexOf(scr.tiles['sbg']))[:2] == (4, 0)
     win.close()
 
 
@@ -266,7 +268,7 @@ def test_sbg_apply_and_save_stops_and_restarts_preview(qapp, xdg, monkeypatch):
         qapp.processEvents()
         time.sleep(0.01)
     assert rigd.hold == '' and calls[-1] == ('start', 'preview', '')  # rigd may start again, and the preview does
-    assert 'SAVED  ·  saved: /dev/ttyUSB3 460800' in scr.tiles['sbg'].notes.text() and scr.sbg_btn.isEnabled()
+    assert 'Saved: /dev/ttyUSB3 460800' in scr.tiles['sbg'].notes.text() and scr.sbg_btn.isEnabled()
     state['v'] = view('running', 'record', pid=10)
     rigd.changed.emit(state['v'])
     assert not scr.sbg_btn.isEnabled()  # never while recording
@@ -275,9 +277,9 @@ def test_sbg_apply_and_save_stops_and_restarts_preview(qapp, xdg, monkeypatch):
 
 
 def test_sbg_result_parsing():
-    assert D.sbg_result('x\n{"ok": false, "detail": "save failed"}\n') == 'FAILED  ·  save failed'
-    assert D.sbg_result('Traceback\nOSError: busy\n') == 'FAILED  ·  OSError: busy'
-    assert D.sbg_result('') == 'FAILED  ·  no output'
+    assert D.sbg_result('x\n{"ok": false, "detail": "save failed"}\n') == 'Save failed: save failed'
+    assert D.sbg_result('Traceback\nOSError: busy\n') == 'Save failed: OSError: busy'
+    assert D.sbg_result('') == 'Save failed: no output'
 
 
 FAKE_HELPER = """#!/usr/bin/env python3
@@ -324,7 +326,7 @@ def test_sbg_pin_target_and_rows():
         assert D.sbg_pin_target(bad) is None, bad
     pinned = {**SBG_USB, 'port': '/dev/lynx-sbg', 'pinned': True}
     rows, health = D.sbg_rows(pinned)
-    assert ('PORT', '/dev/lynx-sbg (pinned to AU04YIPF)') in rows and D.NOT_PINNED not in health
+    assert ('Port', '/dev/lynx-sbg (pinned to AU04YIPF)') in rows and D.NOT_PINNED not in health
     assert D.NOT_PINNED in D.sbg_rows(SBG_USB)[1]
     assert D.NOT_PINNED not in D.sbg_rows({**SBG_USB, 'connected': False})[1] and D.sbg_rows(None)[1] == []
 
@@ -342,7 +344,7 @@ def test_sbg_pin_button_calls_the_helper(qapp, xdg, tmp_path, monkeypatch):
     assert not scr.pin_btn.isEnabled()
     wait_for(lambda: not scr.pinning)
     assert [c for c in log.read_text().splitlines() if c.startswith('serial')] == ['serial pin sbg ttyUSB0']
-    assert not scr.pin_btn.isVisibleTo(scr) and 'PINNED  ·  AU04YIPF is /dev/lynx-sbg' in scr.tiles['sbg'].notes.text()
+    assert not scr.pin_btn.isVisibleTo(scr) and 'Pinned: AU04YIPF is /dev/lynx-sbg' in scr.tiles['sbg'].notes.text()
     assert D.NOT_PINNED not in scr.tiles['sbg'].notes.text()
     win.close()
 
@@ -355,7 +357,7 @@ def test_sbg_pin_failure_is_shown(qapp, xdg, tmp_path, monkeypatch):
     scr.on_view(v)
     scr.pin_btn.click()
     wait_for(lambda: not scr.pinning)
-    assert 'PIN FAILED  ·  no usable USB serial number' in scr.tiles['sbg'].notes.text()
+    assert 'Pin failed: no usable USB serial number' in scr.tiles['sbg'].notes.text()
     assert scr.pin_btn.isVisibleTo(scr) and scr.pin_btn.isEnabled()  # can retry
     win.close()
 
@@ -440,4 +442,71 @@ def test_a_skipped_camera_list_is_read_on_a_later_visit_once_the_cameras_are_fre
         scr.showEvent(QShowEvent())
         wait_until(lambda: not scr.scanning)
     assert scans == [False, True]
+    win.close()
+
+
+def live_raw(**kw):
+    t = int(time.time() * 1e9)
+    return {'t': time.time(), 'hesai': {'connected': True, 'last_rx_ns': t},
+            'livox': {'connected': True, 'points_last_rx_ns': t, 'imu_last_rx_ns': t}, **kw}
+
+
+def test_rows_say_what_is_going_on_and_the_bar_sums_it_up(qapp, xdg, monkeypatch, tmp_path):
+    from lynx_studio.live import rigd_client
+    monkeypatch.setattr(rigd_client, 'USB_SERIAL', str(tmp_path))  # no SBG port
+    win, scr = build(qapp, xdg)
+    live = win.stack.widget(0)
+    scr.on_view(view())
+    assert scr.actions.title.full == 'The sensors are stopped' and scr.sensors_btn.text() == 'Start sensors'
+    live.last = {'hz': {'hes': 10.02, 'liv': 9.6, 'imu': 200}}
+    scr.on_view(view('running', 'preview', live_raw(), pid=3))
+    assert [scr.tiles[k].status.text() for k in ('hesai', 'livox', 'sbg')] == ['Live', 'Live', 'Not connected']
+    assert scr.tiles['hesai'].line.text() == '10\u00a0frames a second' and scr.tiles['livox'].line.text() == '9.6\u00a0frames a second'
+    assert scr.tiles['sbg'].state == 'off' and scr.actions.title.full == 'Both lidars are live'  # no SBG is no warning
+    assert scr.sensors_btn.text() == 'Stop sensors' and scr.sensors_btn.isEnabled()
+    started = {'started_utc': '2000-01-01T00:00:00Z'}
+    silent = live_raw(**started)
+    silent['livox'] = {'connected': False}
+    scr.on_view(view('running', 'preview', silent, pid=3))
+    row = scr.tiles['livox']
+    assert (row.status.text(), row.state, row.line.text()) == ('No data', 'warn', '')  # no old rate beside a warning
+    assert scr.actions.title.full == 'No data from the Livox'
+    win.close()
+
+
+def test_stop_sensors_is_the_live_toggle_and_never_stops_a_recording(qapp, xdg, monkeypatch):
+    win, scr = build(qapp, xdg)
+    live, calls = win.stack.widget(0), []
+    monkeypatch.setattr(live, 'toggle_preview', lambda: calls.append(1))
+    scr.sensors_btn.click()
+    assert calls == [1]
+    rec = view('running', 'record', live_raw(), pid=4)
+    monkeypatch.setattr(scr.rigd, 'view', lambda: rec)
+    scr.on_view(rec)
+    assert not scr.sensors_btn.isEnabled() and 'recording' in scr.actions.sub.full
+    scr.toggle_sensors()  # even if something presses it
+    assert calls == [1]
+    scr.on_view(view('starting', 'preview', pid=5))
+    assert not scr.sensors_btn.isEnabled()  # the Live screen's guard
+    monkeypatch.undo()
+    win.close()
+
+
+def test_an_off_camera_turns_on_and_a_missing_one_looks_again(qapp, xdg, monkeypatch):
+    win, scr = build(qapp, xdg)
+    win.settings.cameras = [{'serial': 7, 'resolution': 'HD2K', 'fps': 15, 'enabled': False}]
+    scr.on_scan({'sdk': True, 'cameras': [], 'usb': D.usb.Scan([], []), 'error': None})
+    row = scr.zed_tiles[7]
+    assert (row.status.text(), row.action.text()) == ('Off', 'Turn on') and not row.settings_b.isHidden()
+    row.action.click()
+    assert win.settings.cameras == [{'serial': 7, 'resolution': 'HD2K', 'fps': 15, 'enabled': True}]
+    assert (row.status.text(), row.action.text(), row.state) == ('Not connected', 'Look again', 'off')
+    assert scr.refresh.isHidden()  # the row offers it
+    scr.on_scan({'sdk': True, 'cameras': [], 'usb': D.usb.Scan([], []), 'error': None, 'skipped': True})
+    assert scr.limited.isHidden()  # the automatic scan says nothing
+    monkeypatch.setattr(D, 'scan_cameras', lambda list_sdk=True: {
+        'sdk': True, 'cameras': [], 'usb': D.usb.Scan([], []), 'error': None, 'skipped': True})
+    row.action.click()
+    wait_until(lambda: not scr.scanning)
+    assert not scr.limited.isHidden() and scr.limited.text() == D.LIMITED
     win.close()

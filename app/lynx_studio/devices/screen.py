@@ -1,42 +1,53 @@
-"""Devices screen: one tile per sensor (configured IPs, ports, and what rigd reports), IP configuration dialog.
+"""Connect screen: one row per sensor (what it is doing, in words; configured IPs, ports and what rigd reports under
+"Details"), the IP and camera dialogs, and Stop / Start sensors.
 
-The IPs are the ones rigd gets at its next start (`RigdClient.command`), so the tiles always show the *configured*
+The IPs are the ones rigd gets at its next start (`RigdClient.command`), so the rows always show the *configured*
 values; connection state and what each sensor reports (firmware, spin, clock, Livox serial and fw_type) come from rigd's
-status line (`sensors`), in preview and recording alike; unknown values read `—`, never a guess.
+status line (`sensors`), in preview and recording alike; unknown values read "Unknown", never a guess.
 
-ZED 2i tiles: one per camera found on USB, listed by the SDK, configured, or run by rigd. Finding them runs the SDK's
-device list through the system python (`zed.probe`, 1-2 s) on a worker thread, at the first show and on Refresh; while a
-camera is open (rigd's preview) the SDK does not list it, so USB (`system.usb`), the settings and rigd's `zed` status
-fill in. Live figures come from rigd's `zed` status.
+ZED 2i rows: one per camera found on USB, listed by the SDK, configured, or run by rigd. Finding them runs the SDK's
+device list through the system python (`zed.probe`, 1-2 s) on a worker thread, at the first show and on "Look again";
+while a camera is open (rigd's preview) the SDK does not list it, so USB (`system.usb`), the settings and rigd's `zed`
+status fill in. Live figures come from rigd's `zed` status.
 """
 import ipaddress
 import json
 import sys
 import threading
+import time
 
 from PySide6.QtCore import QObject, QProcess, Qt, Signal
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QLineEdit, QMessageBox, QPushButton, QScrollArea, QWidget
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QWidget
 
-from ..live.rigd_client import run_cameras
+from .. import progress
+from ..elements import STATES, ActionBar, btn, set_icon
+from ..icons import icon
+from ..live.rigd_client import run_cameras, sbg_detected
+from ..live.screen import elapsed, health, trouble
 from ..settings import app_dir, zed_streams
 from ..system import helper, usb
 from ..theme import T
-from ..widgets import H, L, V, panel
+from ..widgets import H, L, V, page, tabular
 from ..zed import probe
 from ..zed.capture import zed_video_in_use
 
 NOTE = 'Livox install attitude is reset to zero on connect; mounting offsets live in calibration.'
-APPLY = 'Changed addresses apply the next time rigd starts.'
+APPLY = 'Changed addresses apply the next time the sensors start.'
 # ClockSource code -> label. Only the code seen on this rig is mapped; others show as codes, never guessed.
 CLOCK = {'1': 'PTP'}
-NO_SDK = 'ZED SDK not installed — install the ZED SDK for Ubuntu 22.04/24.04 from stereolabs.com'
+NO_SDK = 'ZED SDK not installed. Install the ZED SDK for Ubuntu 22.04/24.04 from stereolabs.com'
 DEFAULT_MODE = ('HD720', 30)
-ZED_STATE = {'running': '● STREAMING', 'opening': 'OPENING', 'starting': 'STARTING', 'stale': 'NOT RESPONDING', 'failed': 'FAILED',
-             'stopped': 'STOPPED'}
+ZED_STATE = {'running': 'Live', 'opening': 'Opening…', 'starting': 'Starting…', 'stale': 'No data', 'failed': 'Failed',
+             'stopped': 'Stopped'}
+# status words -> the row's state (icon and colour); any other word is calm
+STATE_OF = {'Live': 'ok', 'No data': 'warn', 'Failed': 'warn', 'Stopped': 'warn'}
+LIMITED = 'A camera is streaming, so this look used USB and your settings, not the ZED SDK.'
 SBG_APPLY = ("This writes the SBG's flash: IMU output 200 Hz, quaternion 50 Hz. The SBG then reboots (about 10 s).\n\n"
              'A running preview is stopped during it and restarted after.')
 SBG_DEFAULT = ('/dev/ttyUSB0', 921600)
-FIX = {'NO_SOLUTION': 'NO FIX', 'SINGLE': '3D FIX', 'PSRDIFF': 'DGNSS', 'RTK_FLOAT': 'RTK FLOAT', 'RTK_INT': 'RTK FIXED'}
+FIX = {'NO_SOLUTION': 'No fix', 'SINGLE': '3D fix', 'PSRDIFF': 'DGNSS', 'RTK_FLOAT': 'RTK float', 'RTK_INT': 'RTK fixed'}
+UNKNOWN = 'Unknown'
 
 
 def valid_ip(s):
@@ -60,8 +71,8 @@ def check_ips(hesai, livox, host):
     return tuple(out), None
 
 
-def dash(v, fmt='{}'):
-    return '—' if v is None else fmt.format(v)
+def known(v, fmt='{}'):
+    return UNKNOWN if v is None else fmt.format(v)
 
 
 NOT_PINNED = 'Not pinned: pin it so other serial devices are never probed'
@@ -78,51 +89,53 @@ def sbg_pin_target(st):
 
 
 def sbg_rows(st):
-    """Rows and health warnings of the SBG tile from rigd's `sbg` status (None: not running). Nothing known reads `—`."""
+    """Facts and health warnings of the SBG row from rigd's `sbg` status (None: not running)."""
     st = st or {}
     g = st.get('gnss') or {}
     fix = g.get('fix')
     heading = (f"{g['heading_deg']:.1f}° ±{g.get('heading_acc_deg') or 0:.1f}" if g.get('heading_valid') and g.get('heading_deg') is not None
-               else 'NOT SOLVED' if g.get('heading_status') else '—')
+               else 'Not solved' if g.get('heading_status') else UNKNOWN)
     if g.get('baseline_m') is not None:
-        heading += f"  ·  {g['baseline_m']:.2f} M"
+        heading += f", antennas {g['baseline_m']:.2f} m apart"
     errs = None if 'crc_errors' not in st else (st.get('crc_errors') or 0) + (st.get('bad_etx') or 0)
     lat = st.get('latency_timer_ms')
-    link = '—' if errs is None else f"{errs} ERRORS" + ('' if lat is None else f"  ·  {lat} MS LATENCY")
+    link = UNKNOWN if errs is None else f'{errs} errors' + ('' if lat is None else f', {lat} ms latency')
     imu = (st.get('rates') or {}).get('IMU_SHORT')
-    port = st.get('port') or 'AUTO'
+    port = st.get('port') or 'Automatic'
     if st.get('pinned'):
         port += f" (pinned to {(st.get('adapter') or {}).get('serial') or '?'})"
-    rows = [('PORT', port), ('BAUD', dash(st.get('baud'))),
-            ('FIX', '—' if fix is None else FIX.get(fix, fix.replace('_', ' '))),
-            ('SATS USED / TRACKED', f"{dash(g.get('sv_used'))} / {dash(g.get('sv_tracked'))}"),
-            ('2ND ANTENNA', f"{dash(g.get('secondary_used'))} / {dash(g.get('secondary_tracked'))}"),
-            ('HEADING', heading), ('MEAN C/N0', dash(g.get('cn0_mean'), '{:.0f} DB-HZ')),
-            ('LINK', link), ('IMU', dash(imu, '{:.0f} HZ'))]
+    sv = lambda a, b: UNKNOWN if g.get(a) is None and g.get(b) is None else f'{known(g.get(a))} / {known(g.get(b))}'
+    rows = [('Port', port), ('Baud rate', known(st.get('baud'))),
+            ('Fix', UNKNOWN if fix is None else FIX.get(fix, fix.replace('_', ' ').capitalize())),
+            ('Satellites used / tracked', sv('sv_used', 'sv_tracked')),
+            ('Second antenna, used / tracked', sv('secondary_used', 'secondary_tracked')),
+            ('Heading', heading), ('Signal strength (mean C/N0)', known(g.get('cn0_mean'), '{:.0f} dB-Hz')),
+            ('Serial link', link), ('IMU rate', known(imu, '{:.0f} Hz'))]
     return rows, list(st.get('health') or []) + ([NOT_PINNED] if st.get('connected') and not st.get('pinned') else [])
 
 
 def tile_info(sid, view, settings):
-    """(status text, is connected, [(label, value)]) for sensor `sid` ('hesai', 'livox' or 'sbg')."""
+    """(status words, is connected, [(label, value)]) for sensor `sid` ('hesai', 'livox' or 'sbg')."""
     raw = view['raw'] or {}
     st = raw.get(sid) if view['state'] == 'running' else None
-    status = '● CONNECTED' if st and st.get('connected') else 'NO DATA' if st else 'NOT CONNECTED'
+    connected = bool(st and st.get('connected'))
+    status = 'Connected' if connected else 'No data' if st else 'Not connected'
     m = (raw.get('sensors') or {}).get(sid) or {} if st else {}
     if sid == 'sbg':
-        return status, status.startswith('●'), sbg_rows(st)[0]
+        return status, connected, sbg_rows(st)[0]
     if sid == 'hesai':
         spin, clock = m.get('spin_code'), m.get('clock_source')
         rpm = m.get('spin_rpm')
-        rows = [('IP', settings.hesai_ip), ('DATA', 'UDP 2368'), ('CONTROL', 'PTC 9347'),
-                ('SPIN', f'{rpm} RPM' if rpm else '—' if spin is None else f'CODE {spin}'), ('FIRMWARE', m.get('firmware') or '—'),
-                ('CLOCK', '—' if clock is None else CLOCK.get(str(clock), f'CODE {clock}'))]
+        rows = [('IP address', settings.hesai_ip), ('Data', 'UDP 2368'), ('Control', 'PTC 9347'),
+                ('Spin', f'{rpm} RPM' if rpm else UNKNOWN if spin is None else f'Code {spin}'), ('Firmware', m.get('firmware') or UNKNOWN),
+                ('Clock source', UNKNOWN if clock is None else CLOCK.get(str(clock), f'Code {clock}'))]
         if m.get('return_mode') is not None:
-            rows.append(('RETURN', str(m['return_mode'])))
+            rows.append(('Return mode', str(m['return_mode'])))
     else:
         fw = m.get('fw_type')
-        rows = [('IP', settings.livox_ip), ('HOST', settings.host_ip), ('POINTS', 'UDP 56301'), ('IMU', 'UDP 56401'),
-                ('SERIAL', m.get('serial') or '—'), ('FW TYPE', '—' if fw is None else str(fw))]
-    return status, status.startswith('●'), rows
+        rows = [('IP address', settings.livox_ip), ('This computer', settings.host_ip), ('Points', 'UDP 56301'), ('IMU', 'UDP 56401'),
+                ('Serial number', m.get('serial') or UNKNOWN), ('Firmware type', known(fw))]
+    return status, connected, rows + [('Driver', 'Built in')]
 
 
 def scan_cameras(list_sdk=True):
@@ -165,7 +178,7 @@ def store_zed(s, rigd, serial, resolution, fps, enabled=True):
 
 
 def zed_tile_info(serial, scan, view, settings):
-    """(status, is live, [(label, value)], [warnings]) of the tile of camera `serial`. `scan` None: not scanned yet."""
+    """(status words, is live, [(label, value)], [warnings]) of the row of camera `serial`. `scan` None: not scanned yet."""
     scan = scan or {}
     st = ((view['raw'] or {}).get('zed') or {}).get(str(serial)) if view['state'] == 'running' else None
     cam = settings.camera(serial)
@@ -175,42 +188,82 @@ def zed_tile_info(serial, scan, view, settings):
     unit = next((u for u in usb.zed_units(devs) if usb.unit_serial(u) == str(serial)), None)
     notes = []
     if st:
-        status = ZED_STATE.get(st.get('state'), str(st.get('state')).upper())
+        status = ZED_STATE.get(st.get('state'), str(st.get('state')).capitalize())
         if st.get('error') or st.get('last_exit'):
             notes.append(str(st.get('error') or st.get('last_exit')))
+    elif cam and not cam['enabled']:
+        status = 'Off'
     elif unit or sdk:
-        status = 'CONNECTED' if not cam or not cam['enabled'] else 'CONNECTED  ·  NOT RUNNING'
+        status = 'Connected' if cam else 'Not set up'
     else:
-        status = 'SEARCHING…' if not scan else 'NOT CONNECTED'
+        status = 'Looking…' if not scan else 'Not connected'
     speed = max((d.speed or 0 for d in unit), default=0) if unit else st.get('link_mbps') if st else None
-    link = '—' if not speed else f'USB 3  ·  {speed / 1000:g} GB/S' if speed >= usb.USB3_SPEED else f'USB 2  ·  {speed:g} MB/S'
-    model = (st or {}).get('model') or (sdk or {}).get('model', '').replace('MODEL.', '').replace('ZED2i', 'ZED 2i') or 'Unknown'
-    rows = [('MODEL / FIRMWARE', f"{model}  /  {dash((st or {}).get('fw'))}"), ('LINK', link)]
+    link = UNKNOWN if not speed else f'USB 3, {speed / 1000:g} Gb/s' if speed >= usb.USB3_SPEED else f'USB 2, {speed:g} Mb/s'
+    model = (st or {}).get('model') or (sdk or {}).get('model', '').replace('MODEL.', '').replace('ZED2i', 'ZED 2i') or UNKNOWN
+    rows = [('Model and firmware', f"{model} / {known((st or {}).get('fw'))}"), ('USB link', link)]
     if unit:
         ctrl = unit[0].controller
         mine = {d.path for d in unit}
         shared = [d for d in usb.neighbours(devs, unit[0]) if d.path not in mine and d.dev_class != '09'
                   and not any(d.path.startswith(m + '/') or m.startswith(d.path + '/') for m in mine)]
         names = list(dict.fromkeys(d.product_name or f'{d.vendor}:{d.product}' for d in shared))
-        names = ', '.join(names[:2]) + (f'  +{len(names) - 2}' if len(names) > 2 else '')
+        names = ', '.join(names[:2]) + (f' and {len(names) - 2} more' if len(names) > 2 else '')
         modes = {str(c['serial']): (c['resolution'], c['fps']) for c in settings.cameras if c['enabled']}
         modes.setdefault(str(serial), mode)
         load = usb.controller_load(devs, modes).get(ctrl, 0.0)
-        rows += [('CONTROLLER / LOAD', f'{ctrl or "—"}  /  {load:.0f} OF ~{usb.USB3_BUDGET_MBPS:.0f} MB/S'),
-                 ('SHARED WITH', names or 'NOTHING')]
+        rows += [('USB controller and load', f'{ctrl or UNKNOWN}, {load:.0f} of about {usb.USB3_BUDGET_MBPS:.0f} MB/s'),
+                 ('Shares it with', names or 'Nothing')]
         notes += [w for w in usb.warnings(scan['usb'], modes) if str(serial) in w]
-    rows.append(('MODE', f'{mode[0]} @ {mode[1]} FPS' + ('' if cam and cam['enabled'] else '  ·  NOT ENABLED')))
+    rows.append(('Mode', f'{mode[0]} at {mode[1]} fps' + ('' if cam and cam['enabled'] else ', turned off')))
     if st and st.get('state') == 'running':
         temp = (st.get('temperature_c') or {}).get('imu')
         exp = st.get('exposure_us')
-        rows += [('FPS / DROPPED', f"{st.get('fps') or 0:.1f}  /  {st.get('dropped') or 0}"),
-                 ('IMU / TEMP', f"{st.get('imu_hz') or 0:.0f} HZ  /  {dash(temp, '{:.1f} °C')}"),
-                 ('EXPOSURE', '—' if exp is None else f"{exp / 1000:.1f} MS  ·  GAIN {dash(st.get('gain'))}")]
+        rows += [('Frames a second, dropped', f"{st.get('fps') or 0:.1f}, {st.get('dropped') or 0} dropped"),
+                 ('IMU rate, temperature', f"{st.get('imu_hz') or 0:.0f} Hz, {known(temp, '{:.1f} °C')}"),
+                 ('Exposure, gain', UNKNOWN if exp is None else f"{exp / 1000:.1f} ms, gain {known(st.get('gain'))}")]
+    rows.append(('Driver', 'lynx-zed process'))
     if scan and not scan.get('sdk'):
         notes.insert(0, NO_SDK)
     if scan.get('error'):
-        notes.append(f"camera scan failed: {scan['error']}")
+        notes.append(f"Camera scan failed: {scan['error']}")
     return status, bool(st and st.get('state') == 'running'), rows, notes
+
+
+def lidar_status(sid, view, settings, health, late):
+    """(words, state, line) of a lidar's row: Live once data of every selected stream was heard."""
+    if view['state'] != 'running':
+        return 'Not connected', 'off', ''
+    chosen = [field for stream, field in progress.LIDAR_FIELDS[sid] if stream in settings.streams]
+    st = view['raw'].get(sid)
+    if not st:
+        if not chosen:
+            return 'Off', 'off', ''
+        return 'Not connected', 'warn' if late else 'off', ''
+    level, text = health[sid]
+    if level == 'red':
+        return 'No data', 'warn', ('Stalled: the disk writer is blocked' if text.startswith('STALLED')
+                                   else text.capitalize().replace('imu', 'IMU').replace(' s', '\u00a0s'))
+    if chosen and all(st.get(f) for f in chosen):
+        return 'Live', 'ok', ''
+    if st.get('connected'):
+        return 'Connected', 'warn' if late and chosen else 'info', 'Waiting for data' if chosen else ''
+    return 'No data', 'warn' if late else 'off', ''
+
+
+def frames_line(hz):
+    """'10 frames a second' for a measured rate, '' when there is none."""
+    if not hz or hz <= 0:
+        return ''
+    n = f'{hz:.0f}' if abs(hz - round(hz)) < .25 else f'{hz:.1f}'
+    return f'{n}\u00a0frames a second'
+
+
+def field(label, widget):
+    """A dialog field: its label above it."""
+    lab = L(label, 'muted')
+    lab.setBuddy(widget)
+    widget.setAccessibleName(label)
+    return V(lab, widget, spacing=6)
 
 
 class ZedDialog(QDialog):
@@ -219,8 +272,8 @@ class ZedDialog(QDialog):
     def __init__(self, parent, serial, cam):
         super().__init__(parent)
         self.setObjectName('root')
-        self.setWindowTitle(f'Configure ZED 2i {serial}')
-        self.setMinimumWidth(420)
+        self.setWindowTitle(f'ZED 2i {serial}')
+        self.setMinimumWidth(440)
         cam = cam or {'resolution': DEFAULT_MODE[0], 'fps': DEFAULT_MODE[1], 'enabled': True}
         self.res, self.fps = QComboBox(), QComboBox()
         self.res.addItems(list(usb.ZED2I_MODES))
@@ -229,22 +282,17 @@ class ZedDialog(QDialog):
         self.fill_fps(cam['resolution'], cam['fps'])
         self.enabled = QCheckBox('Run this camera (preview and recording)')
         self.enabled.setChecked(cam['enabled'])
-        self.budget = L('', 'meta')
+        self.budget = tabular(L('', 'meta', wrap=True))
         for w in (self.res, self.fps):
             w.currentTextChanged.connect(self.show_budget)
-        save, cancel = QPushButton('Save'), QPushButton('Cancel')
-        save.setObjectName('primary')
-        cancel.setObjectName('outline')
+        save, cancel = btn('Save', 'primary'), btn('Cancel')
+        save.setDefault(True)
         save.clicked.connect(self.accept)
         cancel.clicked.connect(self.reject)
-        grid = QGridLayout()
-        for i, (label, w) in enumerate((('Resolution', self.res), ('Frame rate (fps)', self.fps))):
-            grid.addWidget(L(label, 'meta'), i, 0)
-            grid.addWidget(w, i, 1)
-        grid.setColumnStretch(1, 1)
-        self.setLayout(V(L(f'ZED 2i  {serial}', 'h'), grid, self.budget, self.enabled,
-                         L('A running preview restarts to apply it; a recording is never touched.', 'body', wrap=True),
-                         H(None, cancel, save), spacing=12, margins=(24, 22, 24, 20)))
+        self.setLayout(V(L(f'ZED 2i, serial {serial}', 'h'), field('Resolution', self.res), field('Frames a second', self.fps),
+                         self.budget, self.enabled,
+                         L('A running preview restarts to apply it; a recording is never touched.', 'muted', wrap=True),
+                         H(None, cancel, save), spacing=14, margins=(24, 22, 24, 20)))
         self.show_budget()
 
     def fill_fps(self, res, want=None):
@@ -259,44 +307,50 @@ class ZedDialog(QDialog):
     def show_budget(self, *_):
         r, f = self.values()[:2]
         w, h, _ = usb.ZED2I_MODES[r]
-        self.budget.setText(f'NEEDS ABOUT {usb.zed_budget_mbps(w, h, f):.0f} MB/S OF ~{usb.USB3_BUDGET_MBPS:.0f} MB/S PER USB 3 CONTROLLER')
+        self.budget.setText(f'Needs about {usb.zed_budget_mbps(w, h, f):.0f} MB/s. One USB 3 controller carries about '
+                            f'{usb.USB3_BUDGET_MBPS:.0f} MB/s.')
 
     def values(self):
         return self.res.currentText(), int(self.fps.currentText()), self.enabled.isChecked()
 
 
 class IpDialog(QDialog):
-    """Edits the three rig addresses; Save is enabled only for a valid, distinct set. `restart` is set when the user
-    chose to restart the preview (offered only while a preview runs, never during a recording)."""
+    """Edits the three rig addresses; Save is enabled only for a valid, distinct set, and the problem is said under its
+    field. `restart` is set when the user chose to restart the preview (offered only while a preview runs, never during a
+    recording)."""
 
     def __init__(self, parent, settings, can_restart, focus='hesai'):
         super().__init__(parent)
         self.setObjectName('root')
-        self.setWindowTitle('Configure sensors')
-        self.setMinimumWidth(460)
+        self.setWindowTitle('Sensor settings')
+        self.setMinimumWidth(480)
         self.restart = False
         self.edits = {k: QLineEdit(v) for k, v in (('hesai', settings.hesai_ip), ('livox', settings.livox_ip), ('host', settings.host_ip))}
-        self.err = L('', 'meta', color=T['warn'])
-        self.save = QPushButton('Save')
-        self.save.setObjectName('primary')
+        self.err = L('', 'meta', color=T['warn'], wrap=True)
+        self.err_box = QWidget()
+        mark = QLabel()
+        mark.setPixmap(icon('alert', T['warn'], 16).pixmap(16, 16))
+        h = QHBoxLayout(self.err_box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(mark, 0, Qt.AlignTop)
+        h.addWidget(self.err, 1)
+        self.save = btn('Save', 'primary')
         self.save.clicked.connect(self.accept)
-        cancel = QPushButton('Cancel')
-        cancel.setObjectName('outline')
+        cancel = btn('Cancel')
         cancel.clicked.connect(self.reject)
         btns = [None, cancel, self.save]
         if can_restart:
-            self.now = QPushButton('Restart preview now')
-            self.now.setObjectName('outline')
+            self.now = btn('Restart preview now')
             self.now.clicked.connect(self.restart_now)
-            btns.append(self.now)
-        grid = QGridLayout()
-        for i, (k, label) in enumerate((('hesai', 'Hesai Pandar40P IP'), ('livox', 'Livox Mid-360 IP'), ('host', 'Host IP (this PC)'))):
-            grid.addWidget(L(label, 'meta'), i, 0)
-            grid.addWidget(self.edits[k], i, 1)
+            btns.insert(2, self.now)
+        self.fields = V(spacing=14, margins=(0, 0, 0, 0))
+        self.slots = {}
+        for k, label in (('hesai', 'Hesai Pandar40P address'), ('livox', 'Livox Mid-360 address'), ('host', "This computer's address")):
+            self.slots[k] = field(label, self.edits[k])
+            self.fields.addLayout(self.slots[k])
             self.edits[k].textChanged.connect(self.check)
-        grid.setColumnStretch(1, 1)
-        self.setLayout(V(L('Sensor addresses', 'h'), grid, self.err, L(NOTE, 'body', wrap=True), L(APPLY, 'body', wrap=True), H(*btns),
-                         spacing=12, margins=(24, 22, 24, 20)))
+        self.setLayout(V(L('Sensor addresses', 'h'), self.fields, L(NOTE, 'muted', wrap=True), L(APPLY, 'muted', wrap=True),
+                         H(*btns), spacing=14, margins=(24, 22, 24, 20)))
         self.edits[focus].setFocus()
         self.check()
 
@@ -306,6 +360,9 @@ class IpDialog(QDialog):
     def check(self):
         ips, err = self.values()
         self.err.setText(err or '')
+        bad = next((k for k, e in self.edits.items() if valid_ip(e.text()) is None), 'host')  # two alike: under the last
+        self.slots[bad].addWidget(self.err_box)  # Qt moves a widget added again
+        self.err_box.setVisible(err is not None)
         for b in (self.save, getattr(self, 'now', None)):
             if b:
                 b.setEnabled(ips is not None)
@@ -328,8 +385,12 @@ def sbg_result(out):
         except ValueError:
             continue
         if isinstance(r, dict):
-            return ('SAVED  ·  ' if r.get('ok') else 'FAILED  ·  ') + str(r.get('detail') or '')
-    return 'FAILED  ·  ' + (out.strip().splitlines() or ['no output'])[-1]
+            detail = str(r.get('detail') or '')
+            if not r.get('ok'):
+                return f'Save failed: {detail}'
+            detail = detail.removeprefix('saved: ')
+            return f'Saved: {detail}'
+    return 'Save failed: ' + (out.strip().splitlines() or ['no output'])[-1]
 
 
 class SbgSave(QObject):
@@ -352,7 +413,7 @@ class SbgSave(QObject):
     def start(self):
         v = self.rigd.view()
         self.resume = v['pid'] is not None and v['mode'] == 'preview'
-        self.job, self.msg = 'waiting', 'SAVING TO DEVICE…'
+        self.job, self.msg = 'waiting', 'Saving to the device…'
         self.rigd.hold = 'the SBG settings are being saved (about 20 s)'  # before the stop: nothing may grab the port meanwhile
         if v['pid'] is not None:
             self.rigd.stop(False)  # on_view runs the save once rigd is gone
@@ -364,7 +425,7 @@ class SbgSave(QObject):
         p.setWorkingDirectory(app_dir())
         p.setProcessChannelMode(QProcess.MergedChannels)
         p.finished.connect(lambda *_: self.done(sbg_result(bytes(p.readAll()).decode(errors='replace'))))
-        p.errorOccurred.connect(lambda e: e == QProcess.FailedToStart and self.done(f'FAILED  ·  cannot start: {p.errorString()}'))
+        p.errorOccurred.connect(lambda e: e == QProcess.FailedToStart and self.done(f'Save failed: cannot start: {p.errorString()}'))
         p.start(*sbg_apply_command(*self.port))
 
     def done(self, msg):
@@ -380,49 +441,162 @@ class _Scanned(QObject):
     done = Signal(dict)  # emitted from the worker thread: delivered queued on the UI thread
 
 
+class SensorRow(QFrame):
+    """One sensor: icon, name and role; its status (icon and words) and a measured line; the actions at the right. Warnings
+    and messages under it, everything else under "Details"."""
+
+    def __init__(self, name, role, icon_name, settings_cb=None):
+        super().__init__()
+        self.setObjectName('checkrow')
+        self.shown = self.state = None
+        mark = QLabel()
+        mark.setPixmap(icon(icon_name, T['fg3'], 26).pixmap(26, 26))
+        mark.setFixedWidth(26)
+        self.name_l, self.role_l = L(name, 'rowname'), L(role, 'muted', wrap=True)
+        self.state_icon, self.status = QLabel(), L('', wrap=True)
+        self.state_icon.setFixedSize(18, 18)
+        self.line = tabular(L('', 'muted', wrap=True))
+        self.action = btn('', 'quiet')  # what the row offers now (`set_action`)
+        self.action.hide()
+        self.on_action = None
+        self.action.clicked.connect(lambda: self.on_action and self.on_action())
+        self.buttons = H(self.action, spacing=8)
+        self.details_b = btn('Details', 'quiet', 'chevron-down')
+        self.details_b.setCheckable(True)
+        self.details_b.setAccessibleName(f'Details of {name}')
+        self.details_b.toggled.connect(self._open)
+        who, what = QWidget(), QWidget()
+        who.setLayout(V(self.name_l, self.role_l, spacing=2, margins=(0, 0, 0, 0)))
+        who.setFixedWidth(300)
+        what.setLayout(H(self.state_icon, self.status, spacing=9, margins=(0, 0, 0, 0)))
+        what.setFixedWidth(190)
+        top = H(mark, who, what, self.line, self.buttons, self.details_b, spacing=20, margins=(4, 0, 0, 0))
+        top.setStretch(3, 1)
+
+        self.note_box = QWidget()
+        self.note_icon, self.notes = QLabel(), L('', 'note', wrap=True)
+        self.note_icon.setFixedSize(16, 16)
+        self.notes.setTextFormat(Qt.PlainText)
+        h = QHBoxLayout(self.note_box)
+        h.setContentsMargins(50, 0, 0, 0)
+        h.setSpacing(9)
+        h.addWidget(self.note_icon, 0, Qt.AlignTop)
+        h.addWidget(self.notes, 1)
+        self.note_box.hide()
+
+        self.details = QWidget()
+        self.facts = QGridLayout()
+        self.facts.setHorizontalSpacing(16)
+        self.facts.setVerticalSpacing(6)
+        self.facts.setColumnMinimumWidth(2, 24)
+        self.facts.setColumnStretch(1, 1)
+        self.facts.setColumnStretch(4, 1)
+        self.hint = L('', 'muted', wrap=True)
+        self.hint.hide()
+        self.settings_b = btn('Settings')  # a camera row whose own action is something else
+        self.settings_b.hide()
+        if settings_cb:
+            self.settings_b.clicked.connect(lambda: settings_cb())
+        self.more = H(self.settings_b, None)
+        self.details.setLayout(V(self.facts, self.hint, self.more, spacing=10, margins=(50, 4, 0, 4)))
+        self.details.hide()
+        self.setLayout(V(top, self.note_box, self.details, spacing=8, margins=(0, 18, 0, 18)))
+
+    def _open(self, on):
+        self.details.setVisible(on)
+        set_icon(self.details_b, 'chevron-up' if on else 'chevron-down', T['fg3'], 17)
+
+    def set_action(self, text, on_action=None, kind='quiet', icon_name=None, enabled=True):
+        b = self.action
+        b.setVisible(bool(text))
+        self.on_action = on_action
+        if (b.text(), b.objectName()) != (text, kind):
+            b.setText(text)
+            b.setObjectName(kind)
+            b.setAccessibleName(f'{text}, {self.name_l.text()}')
+            b.setIcon(QIcon())
+            if icon_name:
+                set_icon(b, icon_name, T['fg'], 17)
+            b.setStyle(b.style())  # re-polish: the role changed
+        b.setEnabled(enabled)
+
+    def set_line(self, text):
+        self.line.setText(text)
+
+    def set_notes(self, lines, warn=True):
+        self.notes.setText('\n'.join(lines))
+        self.note_box.setVisible(bool(lines))
+        self.note_icon.setPixmap(icon('alert' if warn else 'circle-dot', T['warn' if warn else 'fg3'], 16).pixmap(16, 16))
+        self.notes.setStyleSheet(f"color: {T['warn']};" if warn else '')
+
+    def set_rows(self, status, live, kvs, state=None):
+        """The status in words (its icon from `state`; else ok when `live`) and the facts under "Details"."""
+        state = state or ('ok' if live else 'off')
+        if (status, state) != (self.status.text(), self.state):
+            self.state = state
+            name, tok = STATES[state][:2]
+            self.state_icon.setPixmap(icon(name, T[tok], 18).pixmap(18, 18))
+            self.status.setText(status)
+            self.status.setStyleSheet(f'color: {T[tok]};')
+        kvs = tuple(kvs)
+        if kvs == self.shown:  # status arrives every 500 ms: rebuild the facts only when they changed
+            return
+        self.shown = kvs
+        while self.facts.count():
+            w = self.facts.takeAt(0).widget()
+            w.setParent(None)  # off the row now: deleteLater alone leaves it painted until the event loop runs
+            w.deleteLater()
+        half = (len(kvs) + 1) // 2  # two columns, read down then across
+        for i, (k, val) in enumerate(kvs):
+            row, col = i % half, 3 * (i // half)
+            value = tabular(L(val, 'metaw', wrap=True))
+            value.setTextFormat(Qt.PlainText)
+            self.facts.addWidget(L(k, 'meta'), row, col, Qt.AlignTop)
+            self.facts.addWidget(value, row, col + 1, Qt.AlignTop)
+
+
 class DevicesScreen(QWidget):
     def __init__(self, win):
         super().__init__()
         self.win, self.rigd, self.settings = win, win.rigd, win.settings
-        self.tiles, self.zed_tiles, self.scan, self.scanning = {}, {}, None, False
+        self.tiles, self.zed_tiles, self.scan, self.scanning, self.manual = {}, {}, None, False, False
         self.scanned = _Scanned(self)
         self.scanned.done.connect(self.on_scan)
-        self.grid = grid = QGridLayout()
-        grid.setSpacing(1)
-        for i, (sid, name, sub) in enumerate((('hesai', 'Hesai Pandar40P', 'LIDAR  ·  BUILT-IN DRIVER'),
-                                              ('livox', 'Livox Mid-360', 'LIDAR + IMU  ·  BUILT-IN DRIVER'))):
-            self.tiles[sid] = t = Tile(name, sub, lambda _checked=False, sid=sid: self.configure(sid))  # clicked(bool) must not land in sid
-            grid.addWidget(t, 0, i)
-        self.tiles['sbg'] = t = Tile('SBG Ellipse-D', 'DGNSS / INS  ·  BUILT-IN DRIVER', None)  # port and baud are found by rigd
-        self.sbg_btn = t.findChild(QPushButton)  # nothing to configure (rigd finds the port and baud): one-time rate save instead
-        self.sbg_btn.setText('Apply && save to device')
+        self.grid = grid = QGridLayout()  # one column: the lidars, the cameras, the SBG
+        grid.setSpacing(0)
+        grid.setContentsMargins(0, 0, 0, 0)
+        for i, (sid, name, role, mark) in enumerate((('hesai', 'Hesai Pandar40P', 'Main lidar', 'radar'),
+                                                     ('livox', 'Livox Mid-360', 'Second lidar, with motion sensor', 'scan-line'))):
+            self.tiles[sid] = t = SensorRow(name, role, mark)
+            t.set_action('Settings', lambda sid=sid: self.configure(sid))
+            grid.addWidget(t, i, 0)
+        self.tiles['sbg'] = t = SensorRow('SBG Ellipse-D', 'GPS and motion', 'satellite')
+        self.sbg_btn = btn('Apply && save to device')  # nothing to configure (rigd finds the port and baud)
         self.sbg_btn.clicked.connect(self.apply_sbg)
-        self.pin_btn = QPushButton('Pin this device')
-        self.pin_btn.setObjectName('outline')
-        self.pin_btn.setToolTip('Gives this adapter the stable name /dev/lynx-sbg (by its USB serial number), so nothing else is ever probed')
+        t.more.insertWidget(0, self.sbg_btn)
+        self.pin_btn = btn('Pin this device', tip='Gives this adapter the stable name /dev/lynx-sbg (by its USB serial number), '
+                                                  'so nothing else is ever probed')
         self.pin_btn.clicked.connect(self.pin_sbg)
-        t.buttons.insertWidget(1, self.pin_btn)
+        t.buttons.insertWidget(0, self.pin_btn)
         self.pin_msg, self.pinning, self.pinned_serial = '', False, None
         self.sbg = win.sbg_save = getattr(win, 'sbg_save', None) or SbgSave(win.rigd)  # outlives a theme rebuild of this screen
-        grid.addWidget(t, 1, 0)
-        self.refresh = QPushButton('Refresh cameras')
-        self.refresh.setObjectName('outline')
-        self.refresh.clicked.connect(lambda: self.start_scan())  # clicked(bool) must not land in list_sdk
-        add = QPushButton('  Add sensor')
-        add.setObjectName('primary')
-        add.setEnabled(False)
-        add.setToolTip('More sensor types come in later builds')
-        self.pending = L('', 'status', color=T['warn'])
-        tiles = QWidget()  # scrolls: a second camera adds a row of tiles
-        tiles.setLayout(V(grid, None, spacing=0, margins=(0, 0, 0, 0)))
-        scroll = QScrollArea()
-        scroll.setWidget(tiles)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setStyleSheet('QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }')
-        self.setLayout(H(panel(V(H(L('Sensors on this rig', 'h'), self.pending, None, self.refresh, add), scroll, spacing=16), None, (24, 22, 24, 22)),
-                         spacing=0, margins=(0, 0, 0, 0)))
+        grid.addWidget(t, 2, 0)
+
+        self.pending = L('', wrap=True, color=T['warn'])
+        self.limited = L(LIMITED, 'muted', wrap=True)
+        self.limited.hide()
+        self.refresh = btn('Look for cameras again', icon_name='refresh-cw')
+        self.refresh.clicked.connect(lambda: self.start_scan(manual=True))  # clicked(bool) must not land in list_sdk
+        column = V(self.pending, grid, self.limited, H(self.refresh, None),
+                   L('More sensor types come in later builds.', 'meta'), None, spacing=14, margins=(0, 0, 0, 0))
+
+        self.actions = ActionBar()
+        self.sensors_btn = btn('Stop sensors', large=True)
+        self.sensors_btn.clicked.connect(self.toggle_sensors)
+        self.next_btn = btn('Continue to Sync', 'primary', large=True)
+        self.next_btn.clicked.connect(lambda: self.win.go(3))
+        self.actions.add(self.sensors_btn, self.next_btn)
+        self.setLayout(V(page(column), self.actions, spacing=0, margins=(0, 0, 0, 0)))
         self.rigd.changed.connect(self.on_view)
         self.on_view(self.rigd.view())
 
@@ -435,7 +609,7 @@ class DevicesScreen(QWidget):
 
     def cameras_about_to_open(self):
         """rigd runs or starts, or the autostart preview is about to open a camera: the automatic scan must not list the
-        SDK's devices beside it (an open camera drops frames). Refresh still does, under `zed_video_in_use`'s guard."""
+        SDK's devices beside it (an open camera drops frames). "Look again" still does, under `zed_video_in_use`'s guard."""
         return (self.rigd.view()['state'] in ('starting', 'running', 'stopping')
                 or self.settings.autostart_preview and any(c['enabled'] for c in self.settings.cameras))
 
@@ -444,66 +618,168 @@ class DevicesScreen(QWidget):
         return (self.rigd.view()['state'] in ('starting', 'running', 'stopping')
                 and bool(run_cameras(self.settings.streams, self.settings.cameras)))
 
-    def start_scan(self, list_sdk=True):
+    def start_scan(self, list_sdk=True, manual=False):
         """Look for cameras on a worker thread (the SDK's device list takes 1-2 s)."""
         if self.scanning:
             return
-        self.scanning = True
+        self.scanning, self.manual = True, manual
         self.refresh.setEnabled(False)
-        self.refresh.setText('Searching…')
+        self.refresh.setText('Looking…')
+        self.on_view(self.rigd.view())
         threading.Thread(target=lambda: self.scanned.done.emit(scan_cameras(list_sdk)), daemon=True).start()
 
     def on_scan(self, result):
         self.scan, self.scanning = result, False
         self.refresh.setEnabled(True)
-        self.refresh.setText('Refresh cameras')
+        self.refresh.setText('Look for cameras again')
+        self.limited.setVisible(bool(self.manual and result.get('skipped')))
         self.on_view(self.rigd.view())
 
     def zed_layout(self, serials):
-        """One tile per camera from grid cell (1, 1) on; a single placeholder tile when there is none."""
+        """One row per camera between the lidars and the SBG; a single placeholder row when there is none."""
         keys = serials or [None]
         if list(self.zed_tiles) == keys:
             return
-        for t in self.zed_tiles.values():
+        for t in [*self.zed_tiles.values(), self.tiles['sbg']]:
             self.grid.removeWidget(t)
+        for t in self.zed_tiles.values():
             t.setParent(None)
             t.deleteLater()
         self.zed_tiles = {}
-        for i, serial in enumerate(keys, 3):
-            sub = 'STEREO CAMERA + IMU  ·  LYNX-ZED PROCESS' if serial is None else f'S/N {serial}  ·  STEREO CAMERA + IMU'
-            t = Tile('ZED 2i', sub, None if serial is None else
-                     lambda _checked=False, s=serial: self.configure_zed(s))
-            if serial is None:
-                t.findChild(QPushButton).hide()
-            self.zed_tiles[serial] = t
-            self.grid.addWidget(t, i // 2, i % 2)
+        for row, serial in enumerate(keys, 2):
+            role = 'Stereo camera' if serial is None else f'Stereo camera, serial {serial}'
+            cb = None if serial is None else lambda s=serial: self.configure_zed(s)
+            self.zed_tiles[serial] = t = SensorRow('ZED 2i', role, 'camera', cb)
+            self.grid.addWidget(t, row, 0)
+        self.grid.addWidget(self.tiles['sbg'], 2 + len(keys), 0)
+        last = self.tiles['livox']
+        for t in [*self.zed_tiles.values(), self.tiles['sbg']]:  # Tab follows the rows down
+            QWidget.setTabOrder(last.details_b, t.action)
+            last = t
 
     def on_view(self, v):
-        for sid, t in self.tiles.items():
-            t.set_rows(*tile_info(sid, v, self.settings))
+        raw = v['raw'] or {}
+        live = self.win.stack.widget(0)
+        now = time.time()
+        run = v['state'] == 'running'
+        late = run and elapsed(raw, now) > progress.GRACE_S
+        hl = health(raw, live.grew, now) if run else {}
+        hz = (live.last or {}).get('hz') or {} if run else {}
+        lidars = {}
+        for sid, key in (('hesai', 'hes'), ('livox', 'liv')):
+            words, state, line = lidar_status(sid, v, self.settings, hl, late)
+            lidars[sid] = words, state
+            self.tiles[sid].set_rows(words, state == 'ok', tile_info(sid, v, self.settings)[2], state)
+            self.tiles[sid].set_line(line or (frames_line(hz.get(key)) if words == 'Live' else ''))
+        self.show_cameras(v)
+        self.show_sbg(v, late)
+        stale = v['pid'] is not None and v['pid'] == getattr(self.win, 'ips_pending_pid', None)
+        self.pending.setText('New addresses apply when the sensors restart.' if stale else '')
+        self.pending.setVisible(stale)
+        self.show_bar(v, lidars, late)
+
+    def show_cameras(self, v):
         serials = zed_serials(self.scan, v, self.settings)
         self.zed_layout(serials)
+        looking = not self.scanning
+        offers = False  # a row offers "Look again" itself
         for serial, t in self.zed_tiles.items():
             if serial is None:
-                notes = [NO_SDK] if self.scan and not self.scan['sdk'] else []
-                t.set_rows('SEARCHING…' if self.scan is None else 'NONE FOUND', False,
-                           (('CONNECT', 'A USB 3 PORT, THE SUPPLIED CABLE'), ('THEN', 'REFRESH CAMERAS')))
-            else:
-                status, live, rows, notes = zed_tile_info(serial, self.scan, v, self.settings)
-                t.set_rows(status, live, rows)
+                no_sdk = self.scan is not None and not self.scan['sdk']
+                t.set_rows('Looking…' if self.scan is None else 'Not connected', False,
+                           (('Connect to', 'A USB 3 port, with the supplied cable'), ('Then', 'Press Look again')))
+                t.hint.setText(NO_SDK if no_sdk else '')
+                t.hint.setVisible(no_sdk)
+                t.set_action('Look again', lambda: self.start_scan(manual=True), 'outline', 'refresh-cw', looking)
+                offers = True
+                continue
+            status, live, rows, notes = zed_tile_info(serial, self.scan, v, self.settings)
+            t.set_rows(status, live, rows, STATE_OF.get(status, 'off' if status in ('Off', 'Not connected') else 'info'))
+            st = (v['raw'].get('zed') or {}).get(str(serial)) if v['state'] == 'running' else None
+            t.set_line(frames_line((st or {}).get('fps')) if live else 'Not running' if status == 'Connected' else '')
             t.set_notes(notes)
-        sb = self.sbg
-        st = v['raw'].get('sbg') if v['state'] == 'running' else None
+            settings = lambda s=serial: self.configure_zed(s)
+            if status == 'Off':
+                t.set_action('Turn on', lambda s=serial: self.turn_on(s), 'outline')
+            elif status == 'Not set up':
+                t.set_action('Set up', settings, 'outline')
+            elif status == 'Not connected':
+                t.set_action('Look again', lambda: self.start_scan(manual=True), 'outline', 'refresh-cw', looking)
+                offers = True
+            else:
+                t.set_action('Settings', settings)
+            t.settings_b.setVisible(t.action.text() not in ('Settings', 'Set up'))
+        self.refresh.setVisible(not offers)
+
+    def show_sbg(self, v, late):
+        t, sb = self.tiles['sbg'], self.sbg
+        run = v['state'] == 'running'
+        st = v['raw'].get('sbg') if run else None
+        seen = progress.sbg_seen(self.win, v)
+        connected = bool(st and st.get('connected'))
+        line = ''
+        if connected:
+            words, state = ('Live', 'ok') if (st.get('rates') or {}).get('IMU_SHORT') else ('Connected', 'info')
+        elif run and 'sbg' not in self.settings.streams:
+            words, state = 'Off', 'off'
+        else:  # optional: calm unless it was lost, or its port is there and it stays silent
+            warn = run and (seen or late and sbg_detected(v['raw']))
+            words, state = 'Not connected', 'warn' if warn else 'off'
+            line = 'It was connected earlier in this run' if run and seen else ''
+        t.set_rows(words, state == 'ok', tile_info('sbg', v, self.settings)[2], state)
+        t.set_line(line)
         notes = sbg_rows(st)[1]
         if self.pinned_serial:  # pinned just now: rigd uses the stable name from its next start
             notes = [n for n in notes if n != NOT_PINNED]
-        self.tiles['sbg'].set_notes(notes + [m for m in (sb.msg, self.pin_msg) if m])
+        messages = [m for m in (sb.msg, self.pin_msg) if m]
+        t.set_notes(notes + messages, warn=bool(notes) or any('failed' in m for m in messages))
         self.pin_btn.setVisible(sbg_pin_target(st) is not None and not self.pinned_serial)
         self.pin_btn.setEnabled(not self.pinning)
-        self.sbg_btn.setEnabled(sb.job is None and v['mode'] != 'record')
+        rec = v['mode'] == 'record'
+        self.sbg_btn.setEnabled(sb.job is None and not rec)
         self.sbg_btn.setText('Saving…' if sb.job else 'Apply && save to device')
-        stale = v['pid'] is not None and v['pid'] == getattr(self.win, 'ips_pending_pid', None)
-        self.pending.setText('NEW ADDRESSES APPLY WHEN RIGD RESTARTS' if stale else '')
+        t.hint.setText('Saving to the device is off while recording: it restarts the SBG.' if rec else '')
+        t.hint.setVisible(rec)
+
+    def show_bar(self, v, lidars, late):
+        """The bar's two lines and the Stop / Start sensors button (the Live screen's own preview toggle)."""
+        state, rec = v['state'], v['mode'] == 'record'
+        names = {'hesai': 'Hesai', 'livox': 'Livox'}
+        chosen = [k for k in names if any(stream in self.settings.streams for stream, _ in progress.LIDAR_FIELDS[k])]
+        down = [k for k in chosen if lidars[k][0] != 'Live']
+        sub = ''
+        if rec:
+            title, sub = 'Recording', 'The sensors can\'t be stopped here while recording. Stop it on the Record screen.'
+        elif state == 'idle':
+            title, sub = 'The sensors are stopped', 'Start them to see what is connected.'
+        elif state == 'failed':
+            title, sub = 'The sensors failed to start', ' '.join(x if x.endswith('.') else f'{x}.' for x in trouble(v['message']) if x)
+        elif state != 'running':
+            title = 'Starting sensors…' if state == 'starting' else 'Stopping sensors…'
+        elif not chosen:
+            title, sub = 'No lidar is selected', 'Tick one under Streams on the Record screen.'
+        elif not down:
+            title = 'Both lidars are live' if len(chosen) == 2 else f'The {names[chosen[0]]} is live'
+            sub = 'Cameras and GPS are optional. You can record without them.'
+        elif late or any(lidars[k][1] == 'warn' for k in down):
+            title = f'No data from the {names[down[0]]}' if len(down) == 1 else 'No data from the lidars'
+            sub = 'Check power and cable, and the address in its Settings.'
+        else:
+            title = 'Waiting for the lidars…'
+        if state == 'running' and v.get('message'):
+            sub = ' '.join(x for x in trouble(v['message']) if x)
+        self.actions.set_text(title, sub)
+        self.sensors_btn.setText('Stop sensors' if v['mode'] else 'Start sensors')
+        self.sensors_btn.setEnabled(not rec and state not in ('starting', 'stopping'))
+        self.sensors_btn.setToolTip('Off while recording' if rec else '')
+
+    def toggle_sensors(self):
+        if self.rigd.view()['mode'] != 'record':  # the Live screen hides its button then: nothing here may stop a recording
+            self.win.stack.widget(0).toggle_preview()
+
+    def turn_on(self, serial):
+        cam = self.settings.camera(serial)
+        self.save_zed(serial, cam['resolution'], cam['fps'], True)
 
     def confirm_sbg(self):
         return QMessageBox.question(self, 'Apply & save to SBG', SBG_APPLY) == QMessageBox.Yes
@@ -515,7 +791,7 @@ class DevicesScreen(QWidget):
         if target is None or self.pinning:
             return
         tty, serial = target
-        self.pinning, self.pin_msg = True, 'PINNING…'
+        self.pinning, self.pin_msg = True, 'Pinning…'
         helper.serial_pin('sbg', tty, lambda r: self.pinned(r, serial))
         self.on_view(v)
 
@@ -523,9 +799,9 @@ class DevicesScreen(QWidget):
         self.pinning = False
         if r.get('ok'):
             self.pinned_serial = serial
-            self.pin_msg = f'PINNED  ·  {serial} is /dev/lynx-sbg; used from the next rigd start'
+            self.pin_msg = f'Pinned: {serial} is /dev/lynx-sbg, used from the next start of the sensors'
         else:
-            self.pin_msg = 'PIN FAILED  ·  ' + str(r.get('detail') or 'helper failed')
+            self.pin_msg = 'Pin failed: ' + str(r.get('detail') or 'helper failed')
         try:
             self.on_view(self.rigd.view())
         except RuntimeError:  # the screen was rebuilt (theme change) while the helper ran
@@ -559,52 +835,3 @@ class DevicesScreen(QWidget):
         if restart and v['mode'] == 'preview' and v['state'] == 'running':  # never a recording
             self.rigd.restart_preview()
         self.on_view(self.rigd.view())
-
-
-class Tile(QFrame):
-    def __init__(self, name, sub, on_configure):
-        super().__init__()
-        self.setObjectName('tile')
-        self.setMinimumHeight(230)
-        self.shown = None
-        self.status = L('', 'meta')
-        self.rows = V(spacing=6)
-        cfg = QPushButton('Configure')
-        cfg.setObjectName('outline')
-        if on_configure:
-            cfg.clicked.connect(on_configure)
-        self.notes = L('', 'note', wrap=True, color=T['warn'])  # health warnings, one per line
-        self.notes.setTextFormat(Qt.PlainText)
-        self.notes.hide()
-        v = V(H(L(name, 'h'), None, self.status), L(sub, 'meta'), spacing=6, margins=(20, 18, 20, 18))
-        v.addSpacing(10)
-        v.addLayout(self.rows)
-        v.addSpacing(4)
-        v.addWidget(self.notes)
-        v.addStretch(1)
-        self.buttons = H(None, cfg)
-        v.addLayout(self.buttons)
-        self.setLayout(v)
-
-    def set_notes(self, lines):
-        self.notes.setText('\n'.join(f'▲  {s}' for s in lines))
-        self.notes.setVisible(bool(lines))
-
-    def set_rows(self, status, live, kvs):
-        self.status.setText(status)
-        self.status.setObjectName('status' if live else 'meta')
-        self.status.setStyle(self.status.style())  # re-polish: the role (and so its colour) changed
-        kvs = tuple(kvs)
-        if kvs == self.shown:  # status arrives every 500 ms: rebuild the rows only when they changed
-            return
-        self.shown = kvs
-        while self.rows.count():
-            it = self.rows.takeAt(0)
-            lay = it.layout()
-            for w in [lay.itemAt(i).widget() for i in range(lay.count())]:
-                if w:
-                    w.setParent(None)  # off the tile now: deleteLater alone leaves it painted until the event loop runs
-                    w.deleteLater()
-            lay.deleteLater()
-        for k, val in kvs:
-            self.rows.addLayout(H(L(k, 'meta'), None, L(val, 'metaw')))

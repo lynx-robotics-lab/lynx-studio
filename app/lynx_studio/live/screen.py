@@ -32,7 +32,6 @@ from ..zed import depth as D, shm
 from ..widgets import ElidedLabel, H, L, V, div, panel, toggles
 from ..settings import zed_streams
 from .camera import TILE_BTN, CameraStrip
-from ..devices.screen import store_zed
 from .cameras import CamerasWorkspace
 from .imu import ImuWorkspace
 from .quality import QualityPanel
@@ -384,6 +383,7 @@ class LiveScreen(QWidget):
 
     def set_zed_mode(self, serial, resolution, fps):
         """The Cameras viewer's resolution / fps pickers: stored as the Devices tile does; the preview restarts."""
+        from ..devices.screen import store_zed  # here: the Connect screen reads this module's health rules
         cam = self.settings.camera(serial)
         store_zed(self.settings, self.rigd, serial, resolution, fps, cam['enabled'] if cam else True)
         self.sync_cameras()
