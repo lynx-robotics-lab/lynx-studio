@@ -541,3 +541,108 @@ def test_record_leaves_out_an_sbg_that_is_not_plugged_in(qapp, xdg, monkeypatch)
         assert 'sbg' in c.command('preview')[c.command('preview').index('--streams') + 1]  # the preview still looks for it
         c.pid = None
         c.close()
+
+
+def live_view(mode='preview', state='running', message='', t=None, livox_silent=0, lost=0, synced=True, eta=36000):
+    """A rigd view as the Record screen gets it: both lidars, `livox_silent` s without Livox data."""
+    t = time.time() if t is None else t
+    ns = lambda ago=0: int((t - ago) * 1e9)
+    sync = lambda s: {'state': s if synced else 'unsynced'}
+    raw = {'t': t, 'pid': 1, 'bytes': 1_400_000_000, 'eta_full_s': eta, 'started_utc': '2026-12-25T10:00:00Z',
+           'hesai': {'last_rx_ns': ns(), 'lost': lost, 'loss_exact': True, 'sync': sync('ptp_locked'), 'packets': 1},
+           'livox': {'points_last_rx_ns': ns(livox_silent), 'imu_last_rx_ns': ns(livox_silent), 'lost': 0, 'loss_exact': True,
+                     'sync': sync('ptp_synced')}}
+    return {'state': state, 'mode': None if state == 'idle' else mode, 'raw': raw if state != 'idle' else {}, 'message': message,
+            'detail': '', 'pid': 1, 'session_dir': '/x/2026-12-25_10-00-00_hall' if mode == 'record' else None}
+
+
+def test_status_card_words_and_no_reassuring_value_on_a_bad_row(qapp, win):
+    scr = live(win)
+    scr.last = {'hz': {'hes': 10.0, 'liv': 10.0, 'imu': 200.0}, 't_ns': 0, 'no_correction': False}
+    scr.on_view(live_view())
+    row = lambda k: scr.card.rows[k]
+    assert scr.card.title.full == 'Everything is arriving' and scr.bar.title.full == 'Ready to record'
+    assert row('hesai').value.text() == '10\u00a0Hz' and row('lost').value.text() == 'None'
+    scr.card.set_open(False)
+    scr.on_view(live_view(livox_silent=5))
+    assert not scr.card.open and scr.card.body.isHidden()  # a new problem does not pop it open
+    assert scr.card.title.full == 'No data from the Livox' and scr.card.state == 'bad' and scr.bar.title.full == scr.card.title.full
+    for k in ('livox_points', 'livox_imu'):
+        assert row(k).state == 'bad' and row(k).value.text() == 'No data for 5 s' and row(k).trace.isHidden()
+    assert row('lost').value.text() == 'Unknown'
+    t = time.time()
+    scr.on_view(live_view(t=t))
+    scr.on_view(live_view(t=t + 1, lost=12))
+    assert scr.card.title.full == 'Losing data' and row('lost').state == 'bad' and row('lost').value.text() == '12 packets'
+    scr.lost_at -= S.LOSING_S  # it stopped growing
+    scr.on_view(live_view(t=t + 2, lost=12))
+    assert scr.card.title.full == 'Everything is arriving' and row('lost').state == 'warn'
+
+
+def test_bar_follows_the_state(qapp, win):
+    scr = live(win)
+    scr.on_view(live_view(state='idle'))
+    assert scr.bar.title.full == 'Sensors are stopped' and scr.rec.isHidden() and scr.sensors_btn.objectName() == 'primary'
+    scr.on_view(live_view(state='starting'))
+    assert not scr.rec.isEnabled() and scr.bar.sub.full == 'Record works once they are running.'
+    scr.on_view(live_view(synced=False))
+    assert scr.rec.isEnabled() and scr.sensors_btn.objectName() == 'quiet' and scr.sync_warn.isVisibleTo(scr)
+    scr.on_view(live_view('record', synced=False))
+    assert scr.sync_warn.isVisibleTo(scr) and scr.name.isHidden() and scr.sensors_btn.isHidden()  # warned during too
+    assert scr.bar.title.full == 'hall' and scr.size.text() == '1.4 GB so far,' and scr.eta.text() == 'room for about 10 hours'
+    assert not scr.bar.low.isVisibleTo(scr) and not scr.elapsed.isHidden() and scr.locked.isVisibleTo(scr.side)
+    scr.on_view(live_view('record', eta=S.LOW_DISK_S - 60))
+    assert scr.bar.low.isVisibleTo(scr) and scr.eta.text() == 'room for about 29 minutes' and not scr.sync_warn.isVisibleTo(scr)
+    scr.on_view(live_view('record', state='stopping'))
+    assert scr.bar.sub.full == 'Saving the recording…' and not scr.rec.isEnabled()
+    assert scr.eta.text() == 'room for about 29 minutes'  # the last figures stay while saving
+
+
+def test_big_button_ignores_a_double_click_after_the_start(qapp, win, monkeypatch):
+    """The second click of a double click on Record lands on Stop and save: ignored for a second. Ctrl+R is not."""
+    scr, calls = live(win), []
+    monkeypatch.setattr(scr, 'toggle_record', lambda: calls.append(1))
+    scr.on_view(live_view())
+    scr.rec.click()
+    scr.on_view(live_view('record'))
+    scr.rec.click()
+    assert calls == [1]
+    win.rec_btn.setEnabled(True)
+    win.record_key()
+    assert calls == [1, 1]
+    scr.started_at -= S.STOP_GUARD_S
+    scr.on_view(live_view('record'))  # still the same recording: the guard does not start again
+    scr.rec.click()
+    assert calls == [1, 1, 1]
+
+
+def test_can_record_is_rec_btns_rule(qapp, win):
+    scr = live(win)
+    for mode in ('preview', 'record'):
+        for state in ('idle', 'starting', 'running', 'stopping', 'failed'):
+            v = live_view(mode, state)
+            win.refresh_footer(v)
+            scr.on_view(v)
+            assert scr.rec.isEnabled() == win.rec_btn.isEnabled() == S.can_record(v), (mode, state)
+
+
+def test_view_menu_switches_viewers_and_lidars(qapp, win):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+
+    scr = live(win)
+    win.go(0)
+
+    def pick(text):
+        def use():
+            m = QApplication.activePopupWidget()
+            next(a for a in m.actions() if a.text() == text).trigger()
+            m.close()
+        QTimer.singleShot(0, use)
+        scr.view_menu()
+    pick('Hesai only')
+    assert win.tap.source == 1
+    pick('IMU')
+    assert scr.pages.currentIndex() == 2 and scr.card.parent() is scr.top_row and scr.card.compact and scr.colour_b.isHidden()
+    pick('Lidar and cameras')
+    assert scr.pages.currentIndex() == 0 and scr.card.parent() is scr.view and not scr.colour_b.isHidden()
