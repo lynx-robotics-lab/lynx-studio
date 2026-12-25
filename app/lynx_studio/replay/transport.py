@@ -34,18 +34,18 @@ class Transport(QWidget):
         self.play = QPushButton()
         self.play.setObjectName('primary')
         self.play.setIconSize(QSize(16, 16))
-        self.play.setFixedSize(44, 34)
+        self.play.setFixedSize(52, 40)
         self.set_playing(False)
-        self.step = toggles(['FUSED', 'HESAI', 'LIVOX'], step)
+        self.step = toggles(['Fused', 'Hesai', 'Livox'], step)
         self.speed = toggles([_speed(s) for s in SPEEDS], speed)
-        self.cal = toggles(['AS RECORDED', 'LATEST'], cal)
+        self.cal = toggles(['As recorded', 'Latest'], cal)
         self.calbox = QWidget()
-        self.calbox.setLayout(H(L('CALIBRATION', 'meta'), self.cal, spacing=14, margins=(0, 0, 0, 0)))
-        self.row1 = H(H(self.first, self.prev, self.play, self.next, self.last, spacing=10), QWidget(),
-                      L('STEP', 'meta'), self.step, L('SPEED', 'meta'), self.speed, None, self.calbox, spacing=14)
+        self.calbox.setLayout(H(L('Calibration', 'meta'), self.cal, spacing=14, margins=(0, 0, 0, 0)))
+        self.row1 = H(H(self.first, self.prev, self.play, self.next, self.last, spacing=6), QWidget(),
+                      L('Step', 'meta'), self.step, L('Speed', 'meta'), self.speed, None, self.calbox, spacing=10)
         self.row2 = QHBoxLayout()  # empty (no height) until the calibration choice moves here
         self.row2.setContentsMargins(0, 0, 0, 0)
-        self.setLayout(V(self.row1, self.row2, spacing=8, margins=(20, 10, 20, 12)))
+        self.setLayout(V(self.row1, self.row2, spacing=8, margins=(14, 10, 14, 12)))
         self.setMinimumWidth(self.row1.minimumSize().width() - self.calbox.minimumSizeHint().width() - 14 + 40)
 
     def resizeEvent(self, e):

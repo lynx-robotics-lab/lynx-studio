@@ -9,18 +9,20 @@ from lynx_studio.pointstyle import DECAY_MAX_POINTS, DecayBuffer, PointStyle, bo
 from lynx_studio.settings import Settings
 from lynx_studio.viewport import VERTEX, PointViewport, pack
 
+FLAT = PointStyle(transformer='flat', gradient='rainbow')  # sensor colours, rviz's rainbow (the default is by height)
+
 
 def test_rainbow_endpoints_and_order():
     c = rainbow([0, 0.2, 0.4, 0.6, 0.8, 1]).round(3).tolist()
     assert c == [[1, 0, 1], [0, 0, 1], [0, 1, 1], [0, 1, 0], [1, 1, 0], [1, 0, 0]]  # rviz: magenta blue cyan green yellow red
     assert rainbow([-5, 7, np.nan]).round(3).tolist() == [[1, 0, 1], [1, 0, 0], [1, 0, 1]]  # clamped, NaN is the low end
-    assert gradient_rgb([0, 1], PointStyle()).tolist() == [[255, 0, 255], [255, 0, 0]]
+    assert gradient_rgb([0, 1], FLAT).tolist() == [[255, 0, 255], [255, 0, 0]]
 
 
 def test_invert_and_minmax_gradient():
-    inv = replace(PointStyle(), invert=True)
+    inv = replace(FLAT, invert=True)
     assert gradient_rgb([0, 1], inv).tolist() == [[255, 0, 0], [255, 0, 255]]
-    mm = replace(PointStyle(), gradient='minmax', c_min=(0, 0, 0), c_max=(200, 100, 50))
+    mm = replace(FLAT, gradient='minmax', c_min=(0, 0, 0), c_max=(200, 100, 50))
     assert gradient_rgb([0, 0.5, 1], mm).tolist() == [[0, 0, 0], [100, 50, 25], [200, 100, 50]]
     assert gradient_rgb([0, 1], replace(mm, invert=True)).tolist() == [[200, 100, 50], [0, 0, 0]]
 
@@ -31,14 +33,14 @@ def test_axis_selection():
     for tr, axis, want in (('axis', 0, [1, 4]), ('axis', 1, [2, 5]), ('axis', 2, [3, 6]), ('height', 0, [3, 6]),
                            ('intensity', 1, [7, 8])):
         assert channel(PointStyle(transformer=tr, axis=axis), xyz, inten).tolist() == want
-    assert channel(PointStyle(), xyz, inten) is None  # Flat: nothing to map
+    assert channel(FLAT, xyz, inten) is None  # Flat: nothing to map
     assert channel(PointStyle(transformer='intensity'), xyz, None).tolist() == [0, 0]  # no intensity: all lowest
 
 
 def test_auto_and_manual_bounds():
     a, b = np.array([2.0, 4.0, np.nan], np.float32), np.array([10.0, -np.inf], np.float32)
-    st = PointStyle(transformer='height')
-    assert bounds(st, [a, b]) == (2.0, 10.0)  # one range over all sensors, non-finite ignored
+    st = replace(FLAT, transformer='height')
+    assert bounds(st, [a, b]) == pytest.approx((2.04, 9.88))  # one range over all sensors (1st to 99th percentile)
     assert bounds(st, [np.array([np.nan], np.float32)]) == (0.0, 1.0)
     man = replace(st, auto=False, a_range=(0.0, 4.0), i_range=(0.0, 100.0))
     assert bounds(man, [a, b]) == (0.0, 4.0) and bounds(replace(man, transformer='intensity'), [a]) == (0.0, 100.0)
@@ -51,10 +53,10 @@ def test_auto_and_manual_bounds():
 def test_pack_uses_one_range_for_all_layers_and_keeps_flat_per_sensor():
     xyz = lambda z: np.column_stack([np.zeros(2), np.zeros(2), z]).astype(np.float32)
     layers = [('hes', xyz([0, 1]), None, None), ('liv', xyz([2, 4]), None, None)]
-    a = pack(layers, {'hes': (1, 2, 3), 'liv': (4, 5, 6)}, PointStyle(transformer='height'))
+    a = pack(layers, {'hes': (1, 2, 3), 'liv': (4, 5, 6)}, replace(FLAT, transformer='height'))
     assert a['c'][0, :3].tolist() == [255, 0, 255] and a['c'][3, :3].tolist() == [255, 0, 0]  # lowest of hes, highest of liv
     assert a['c'][1, :3].tolist() != a['c'][2, :3].tolist()
-    f = pack(layers, {'hes': (1, 2, 3), 'liv': (4, 5, 6)}, PointStyle())
+    f = pack(layers, {'hes': (1, 2, 3), 'liv': (4, 5, 6)}, FLAT)
     assert f['c'][:, :3].tolist() == [[1, 2, 3]] * 2 + [[4, 5, 6]] * 2
 
 
@@ -122,6 +124,7 @@ def test_display_panel_edits_the_style(qapp, xdg):
     theme.use('Black')
     qapp.setStyleSheet(theme.qss())
     v = PointViewport(settings=Settings(), decay=True)
+    v.set_style(FLAT)
     v.show_panel()
     p = v.panel
     assert p.rows['flat'][1].isVisibleTo(p) and not p.rows['range'][1].isVisibleTo(p)  # Flat: no gradient, no range

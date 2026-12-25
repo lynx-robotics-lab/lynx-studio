@@ -4,11 +4,11 @@ import configparser
 from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QApplication, QButtonGroup, QLabel, QMenu, QPushButton
 
-from lynx_studio import theme
+from lynx_studio import __version__, theme
 from lynx_studio.main_window import MainWindow
 from lynx_studio.settings import Settings
 
-TAB_NAMES = ['Live', 'Replay', 'Calibrate', 'Sync', 'Devices']
+STEP_NAMES = ['Connect', 'Sync', 'Calibrate', 'Record', 'Review']  # the order of the work; the stack keeps its own
 
 
 def tab_names(win):
@@ -19,9 +19,9 @@ def test_window_builds_in_both_modes(qapp, xdg):
     win = MainWindow(Settings())
     for mode in ('Black', 'White'):
         win.build(mode)
-        assert tab_names(win) == TAB_NAMES
+        assert tab_names(win) == STEP_NAMES
         assert win.stack.count() == 5
-        assert f"#header {{ background: {theme.MODES[mode]['void']}; }}" in qapp.styleSheet()
+        assert f"#root, #header, #footer, #tabs, QDialog {{ background: {theme.MODES[mode]['void']}; }}" in qapp.styleSheet()
         assert win.windowTitle() == 'Lynx Studio'
         assert win.grab().width() > 0
     win.close()
@@ -29,7 +29,7 @@ def test_window_builds_in_both_modes(qapp, xdg):
 
 def test_tabs_switch(qapp, xdg):
     win = MainWindow(Settings())
-    assert win.stack.currentIndex() == 0
+    assert win.stack.currentIndex() == 4 and win.group.checkedId() == 4  # the app opens on Connect
     win.group.button(3).click()
     assert win.stack.currentIndex() == 3 and win.group.checkedId() == 3
     win.close()
@@ -49,7 +49,7 @@ def test_theme_toggle_persists_and_keeps_tab(qapp, xdg):
     ini.read(xdg / 'lynx-studio' / 'settings.ini')  # on disk, not just QSettings' in-process cache
     assert ini['General']['theme'] == 'White'
     again = MainWindow(Settings())
-    assert again.mode == 'White' and theme.T['void'] == '#ffffff'
+    assert again.mode == 'White' and theme.T['void'] == '#f7f8f7'
     again.close()
 
 
@@ -73,11 +73,11 @@ def test_missing_recordings_root_warns(qapp, xdg, tmp_path):
     s = Settings()
     s.recordings_root = str(tmp_path / 'usb_not_mounted' / 'LidarRecordings')
     win = MainWindow(s)
-    assert win.disk.text() == 'RECORDINGS FOLDER MISSING'
+    assert win.disk.text() == 'Recordings folder missing' and win.disk_icon.isVisibleTo(win)
     assert theme.T['warn'] in win.disk.styleSheet()
     s.recordings_root = str(tmp_path)
     win.refresh_disk()
-    assert win.disk.text().endswith('GB FREE') and win.disk.styleSheet() == ''
+    assert win.disk.text().endswith('GB free') and win.disk.styleSheet() == '' and not win.disk_icon.isVisibleTo(win)
     win.close()
 
 
@@ -113,7 +113,7 @@ def test_footer_open_recordings_folder(qapp, xdg, monkeypatch):
     opened = []
     monkeypatch.setattr(QDesktopServices, 'openUrl', lambda u: opened.append(u.toLocalFile()) or True)
     win = MainWindow(Settings())
-    assert 'OPEN RECORDINGS' in win.open_btn.text() and win.open_btn.toolTip() and not win.open_btn.icon().isNull()
+    assert 'Open recordings folder' in win.open_btn.text() and win.open_btn.toolTip() and not win.open_btn.icon().isNull()
     win.open_btn.click()
     assert opened == [win.settings.recordings_root]
     win.close()
@@ -126,10 +126,10 @@ def test_footer_record_follows_rigd(qapp, xdg, monkeypatch):
     win.refresh_footer(fview())
     assert not b.isEnabled() and 'preview' in b.toolTip() and not b.property('rec')
     win.refresh_footer(fview('running', 'preview'))
-    assert b.isEnabled() and b.text().strip() == 'RECORD' and not b.property('rec')
+    assert b.isEnabled() and b.text() == 'Record' and not b.property('rec')
     b.click()
     win.refresh_footer(fview('running', 'record'))
-    assert b.isEnabled() and 'STOP' in b.text() and b.property('rec') is True
+    assert b.isEnabled() and 'Stop' in b.text() and b.property('rec') is True
     b.click()
     assert calls == [1, 1]
     win.refresh_footer(fview('stopping', 'record'))
@@ -144,6 +144,7 @@ def test_window_fits_screen(qapp, xdg):
     win = MainWindow(Settings())
     avail = win.screen().availableGeometry()
     assert win.width() <= avail.width() and win.height() <= avail.height()
+    assert win.minimumSizeHint().width() <= 1280  # a 1366 px laptop
     win.close()
 
 
@@ -185,8 +186,9 @@ def test_point_colours_are_per_mode(qapp, xdg):
 def test_all_buttons_styled(qapp, xdg):
     """Every button carries a stylesheet role, so none render with the native look."""
     win = MainWindow(Settings())
-    roles = ('tab', 'ib', 'mt', 'primary', 'legend', 'rec', 'outline', 'fb', 'themeswitch')
-    assert all(b.objectName() in roles and f'#{b.objectName()}' in qapp.styleSheet() for b in win.findChildren(QPushButton))
+    roles = ('tab', 'ib', 'mt', 'primary', 'legend', 'rec', 'outline', 'fb', 'themeswitch', 'step')
+    assert all(b.objectName() in roles and (b.objectName() == 'outline' or f'#{b.objectName()}' in qapp.styleSheet())
+               for b in win.findChildren(QPushButton))  # outline is the plain QPushButton rule
     win.close()
 
 
@@ -218,8 +220,66 @@ def test_brand_icon_renders_and_matches_the_brand_master(qapp, xdg):
     master = REPO / 'docs/brand/lynx-studio-icon.svg'
     assert not master.exists() or master.read_bytes() == BRAND.read_bytes()  # the packaged copy is not stale
     img = brand_pixmap(22).toImage()
-    assert img.width() == 44 and img.pixelColor(22, 4).alpha() == 255 and img.pixelColor(0, 0).alpha() == 0  # violet tile, rounded corner
+    assert img.width() == 44 and img.pixelColor(22, 4).alpha() == 255 and img.pixelColor(0, 0).alpha() == 0  # dark tile, rounded corner
     assert len(app_icon().availableSizes()) == 7
     win = MainWindow(Settings())
-    assert any(l.pixmap() and not l.pixmap().isNull() and l.pixmap().width() == 22 for l in win.findChildren(QLabel))
+    assert any(l.pixmap() and not l.pixmap().isNull() and l.pixmap().width() == 26 for l in win.findChildren(QLabel))
+    win.close()
+
+
+def test_step_shortcuts_follow_the_visible_order(qapp, xdg, monkeypatch):
+    from PySide6.QtGui import QKeySequence, QShortcut
+    win = MainWindow(Settings())
+    keys = {s.key().toString(): s for s in win.findChildren(QShortcut) if s.parent() is win}
+    designed = []
+    monkeypatch.setattr(win, 'open_design', lambda *a: designed.append(1))
+    for n, i in enumerate((4, 3, 2, 0, 1), 1):
+        assert win.group.button(i).toolTip() == f'Ctrl+{n}'
+        keys[f'Ctrl+{n}'].activated.emit()
+        assert win.stack.currentIndex() == i == win.group.checkedId()
+    keys[QKeySequence('Ctrl+6').toString()].activated.emit()
+    win.design_b.click()
+    assert designed == [1, 1]
+    win.close()
+
+
+def test_opens_on_record_when_a_recording_is_running(qapp, xdg, monkeypatch):
+    from lynx_studio.live.rigd_client import RigdClient
+    monkeypatch.setattr(RigdClient, 'view', lambda self: fview('starting', 'record'))
+    monkeypatch.setattr(RigdClient, 'stop_sync', lambda self, *a: None)
+    monkeypatch.setattr(MainWindow, 'ask_quit', lambda self: 'keep')
+    win = MainWindow(Settings())
+    assert win.stack.currentIndex() == 0 and win.group.checkedId() == 0
+    assert win.steps.tiles[0].state == 'live' and win.steps.tiles[0].sub == 'Recording'
+    win.close()
+
+
+def test_settings_menu_holds_what_the_footer_did(qapp, xdg, monkeypatch):
+    from PySide6.QtGui import QDesktopServices
+    opened, designed, seen = [], [], []
+    monkeypatch.setattr(QDesktopServices, 'openUrl', lambda u: opened.append(u.toLocalFile()) or True)
+    win = MainWindow(Settings())
+    monkeypatch.setattr(win, 'open_design', lambda *a: designed.append(1))
+
+    def use():
+        m = QApplication.activePopupWidget()
+        acts = {a.text().split('\t')[0]: a for a in m.actions()}
+        seen.extend(acts)
+        acts['Open recordings folder'].trigger()
+        acts['Design a sensor rig…'].trigger()
+        m.close()
+    QTimer.singleShot(0, use)
+    win.settings_menu(win.gear)
+    assert opened == [win.settings.recordings_root] and designed == [1]
+    assert f'Lynx Studio version {__version__}' in seen and 'Change recordings folder…' in seen
+    win.close()
+
+
+def test_header_status_is_an_icon_plus_words(qapp, xdg):
+    win = MainWindow(Settings())
+    assert win.status.text() == 'No sensors running' and win.status.icon.isVisibleTo(win)
+    long = 'A very long message from rigd ' * 20
+    win.status.set('bad', long, 'rates')
+    assert win.status.text() == long and win.status.label.text() != long and win.status.toolTip() == f'{long}\nrates'
+    assert win.minimumSizeHint().width() <= 1280
     win.close()

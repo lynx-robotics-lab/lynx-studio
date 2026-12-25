@@ -1,0 +1,255 @@
+"""The shared "Steps" elements (the same code as Lynx Forge's): step bar, action bar, check rows, segments, note,
+disclosure, headline, both modes; the step tiles' lines from what the screens read; the point gradient."""
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+
+from lynx_studio import elements as E, pointstyle, progress, theme, widgets
+
+
+@pytest.fixture(autouse=True)
+def black(qapp):
+    theme.use('Black')
+    qapp.setStyleSheet(theme.qss())
+
+
+def bar():
+    b = E.StepBar(['Connect', 'Sync', 'Calibrate', 'Record', 'Review'], [4, 3, 2, 0, 1])
+    b.set_step(4, 'done', '2 of 5 sensors live')
+    b.set_step(3, 'warn', 'A very long line ' * 20)
+    b.set_step(0, 'live', 'Recording')
+    return b
+
+
+def test_step_bar_ids_states_click_and_elision(qapp):
+    b = bar()
+    b.resize(1232, 76)  # a 1280 window less its margins
+    b.show()
+    qapp.processEvents()
+    assert sorted(b.tiles) == [0, 1, 2, 3, 4] and b.group.exclusive() and b.group.button(4) is b.tiles[4]
+    assert b.tiles[4].accessibleName() == 'Connect, 2 of 5 sensors live, done'
+    assert b.tiles[3].accessibleName().endswith('needs attention') and b.tiles[2].accessibleName() == 'Calibrate, , not done'
+    widths = {t.width() for t in b.tiles.values()}
+    assert max(widths) - min(widths) <= 1 and b.minimumSizeHint().width() <= 1232  # equal; a long line widens nothing
+    got = []
+    b.group.idClicked.connect(got.append)
+    QTest.mouseClick(b.tiles[2], Qt.LeftButton)
+    QTest.mouseClick(b.tiles[1], Qt.LeftButton)
+    assert got == [2, 1] and b.group.checkedId() == 1 and not b.tiles[2].isChecked()
+    assert [(t.focusPolicy(), t.height()) for t in b.tiles.values()] == [(Qt.TabFocus, 76)] * 5
+    painted = []
+    b.tiles[4].update = lambda *a: painted.append(1)
+    b.set_step(4, 'done', '2 of 5 sensors live')
+    assert not painted  # nothing changed: nothing repainted
+    b.set_step(4, 'done', '5 of 5 sensors live')
+    assert painted == [1]
+    b.close()
+
+
+def test_action_bar_check_row_segments_note_disclosure_headline(qapp):
+    a = E.ActionBar()
+    quiet, main = E.btn('Open folder', 'quiet', large=True), E.btn('Continue', 'primary', large=True)
+    a.add(quiet, main)
+    a.set_text('6th floor s1 ' * 30, 'Selected. Your original files are never changed.')
+    a.resize(1280, 84)
+    a.show()
+    qapp.processEvents()
+    assert a.height() == 84 and main.height() == 52 and quiet.x() < main.x() and main.geometry().right() <= 1280 - 23
+    assert a.title.text() != a.title.full and a.title.toolTip() == a.title.full  # cut, the whole text in the tooltip
+    assert E.btn('Small').sizeHint().height() == 40
+    worded, large = E.btn('Add', icon_name='plus'), E.btn('Add', icon_name='plus', large=True)
+    assert (worded.iconSize().width(), large.iconSize().width()) == (17 + E.ICON_GAP, 19 + E.ICON_GAP)  # room before words
+    only_icon = E.btn('', icon_name='trash', tip='Delete')
+    assert only_icon.iconSize().width() == only_icon.iconSize().height()
+    assert only_icon.accessibleName() == 'Delete' and not only_icon.icon().isNull()
+
+    r = E.check_row('ok', 'Lost data', 'None')
+    r.show()
+    assert r.minimumHeight() == 48 and r.accessibleName() == 'Lost data, None, passed' and r.icon.isVisible()
+    r.set('warn', '3 gaps', '84 ms at the start')
+    assert r.value_l.text() == '3 gaps' and r.sub_l.text() == '84 ms at the start' and 'needs attention' in r.accessibleName()
+    r.set('none', '')
+    assert not r.icon.isVisible() and r.sub_l.text() == '84 ms at the start'
+
+    got = []
+    s = E.segments(['3D', 'Top', 'Side'], 1, got.append, disabled=(2,))
+    assert s.group.checkedId() == 1 and not s.group.button(2).isEnabled()
+    s.group.button(0).click()
+    assert got == [0] and s.group.checkedId() == 0 and s.row.count() == 3
+
+    n = E.note('warn', 'The left camera stopped', 'Check its cable.')
+    n.set('bad', 'Failed', 'Try again.')
+    assert n.title_l.text() == 'Failed' and n.state == 'bad'
+
+    inner = QLabel('everything')
+    d = E.disclosure('All checks', inner)
+    d.show()
+    assert not inner.isVisible()
+    d.button.click()
+    assert inner.isVisible()
+    d.set_open(False)
+    assert not inner.isVisible()
+
+    h = E.HeadLine('ok', 'Good recording', 'All 11 checks passed.')
+    h.set('none', '514 m walked')
+    assert h.title_l.text() == '514 m walked' and h.sub_l.isHidden() and h.icon.isHidden()
+    for w in (a, r, d):
+        w.close()
+
+
+def test_states_move_nothing_and_cut_text_has_a_tooltip(qapp):
+    w = QWidget()
+    v = QVBoxLayout(w)
+    buttons = [E.btn('Compare', kind, large=large) for kind in ('', 'primary', 'rec', 'quiet', 'danger') for large in (False, True)]
+    row = E.disclosure('All checks', QLabel('x'))
+    seg = E.segments(['3D', 'Top'])
+    switch = widgets.ThemeSwitch('Black', lambda m: None)
+    for x in (*buttons, row, seg, switch):
+        v.addWidget(x)
+    w.show()
+    w.activateWindow()
+    qapp.processEvents()
+    all_ = [*buttons, row.button, seg.group.button(1), switch]
+    rest = [(b.sizeHint(), b.geometry()) for b in all_]
+    for b, at in zip(all_, rest):
+        for down in (False, True):
+            b.setFocus(Qt.TabFocusReason)
+            b.setDown(down)
+            qapp.processEvents()
+            assert (b.sizeHint(), b.geometry()) == at, (b.text(), down)
+        b.setDown(False)
+    assert switch.focusPolicy() == Qt.TabFocus
+    s = bar()
+    s.resize(1232, 76)
+    s.show()
+    qapp.processEvents()
+    s.tiles[3].setToolTip('Ctrl+2')
+    assert s.tiles[3].tip() == f'{s.tiles[3].sub}\nCtrl+2' and s.tiles[4].tip() == ''
+    assert s.tiles[4].grab().toImage() != (s.tiles[4].setDown(True), s.tiles[4].grab().toImage())[1]  # pressed shows
+    tag = QFont.Tag('tnum')
+    r, h = E.check_row('ok', 'Frames', '7,178'), E.HeadLine('ok', '62%')
+    a = E.ActionBar()
+    for lab in (r.value_l, h.title_l, a.sub):
+        lab.ensurePolished()
+        assert lab.font().featureValue(tag) == 1
+    w.close()
+    s.close()
+
+
+@pytest.mark.parametrize('mode', ['Black', 'White'])
+def test_both_modes_render(qapp, mode):
+    theme.use(mode)
+    qapp.setStyleSheet(theme.qss())
+    w = QWidget()
+    v = QVBoxLayout(w)
+    b = bar()
+    b.group.button(4).setChecked(True)
+    for x in (b, E.check_row('bad', 'Clocks', 'Off'), E.segments(['A', 'B']), E.note('ok', 't', 'x'), E.HeadLine('warn', 'h')):
+        v.addWidget(x)
+    w.resize(1000, 500)
+    img = w.grab().toImage()
+    tile = b.group.button(4)
+    at = tile.mapTo(w, tile.rect().topLeft())
+    r = img.devicePixelRatio()
+    assert img.pixelColor(int((at.x() + tile.width() - 20) * r), int((at.y() + 10) * r)).name() == theme.T['acc_fill']
+
+
+# ---------------------------------------------------------------- the step tiles' lines
+NOW = 1_800_000_000.0
+
+
+def view(state='running', mode='preview', **raw):
+    return {'state': state, 'mode': mode, 'raw': {'t': NOW, **raw} if raw else {}}
+
+
+def lidar(age=0.0, sync='ptp_locked', offset_ns=19_000):
+    t = int((NOW - age) * 1e9)
+    return {'last_rx_ns': t, 'points_last_rx_ns': t, 'imu_last_rx_ns': t, 'sync': {'state': sync, 'offset_ns': offset_ns}}
+
+
+CAM = {'serial': 7, 'resolution': 'HD720', 'fps': 30, 'enabled': True}
+SETTINGS = SimpleNamespace(streams=['hesai', 'livox_points', 'zed_7_frame'], cameras=[CAM])
+GREW = {'stalled': {}}
+
+
+def test_connect_line():
+    c = lambda v: progress.connect(v, GREW, SETTINGS, [7], NOW)
+    assert c(view('idle', None)) == ('todo', 'Sensors stopped') and c(view('failed', None)) == ('warn', 'Sensors failed')
+    both = view(hesai=lidar(), livox=lidar())
+    assert c(both) == ('done', '2 of 4 sensors live')
+    assert c(view(hesai=lidar(), livox=lidar(), sbg={'connected': True}, zed={'7': {'state': 'running'}})) == ('done', '4 of 4 sensors live')
+    assert c(view(hesai=lidar(5), livox=lidar())) == ('warn', '1 of 4 sensors live')  # a silent lidar
+    assert c(view(hesai=lidar(), livox=lidar(), zed={'7': {'state': 'failed'}}))[0] == 'warn'  # a camera that was asked for
+    assert c(view(hesai=lidar())) == ('todo', '1 of 4 sensors live')
+
+
+def test_sync_line():
+    off = {'ptp': {'running': False}}
+    assert progress.sync(view(hesai=lidar(), livox=lidar(sync='ptp_synced')), off) == ('done', 'Hesai offset 19\u00a0µs')
+    assert progress.sync(view(livox=lidar(sync='ptp_synced')), None) == ('done', 'Clocks synced')  # no offset to show
+    assert progress.sync(view(hesai=lidar(sync='unsynced')), None) == ('warn', 'Not synced')
+    assert progress.sync(view('idle', None), None) == ('todo', 'Waiting')
+    assert progress.sync(view('idle', None), off) == ('warn', 'PTP not running')
+
+
+def test_calibrate_line():
+    at = lambda days: {'utc': __import__('datetime').datetime.fromtimestamp(NOW - days * 86400).astimezone().isoformat()}
+    assert progress.calibrate(None, NOW) == ('todo', 'Not done')
+    assert [progress.calibrate(at(d), NOW)[1] for d in (0, 1, 2)] == ['Done today', 'Done yesterday', 'Done 2\u00a0days ago']
+    imported = {**at(0), 'metrics': {'file_mtime': at(3)['utc']}}
+    assert progress.calibrate(imported, NOW) == ('done', 'Done 3\u00a0days ago')
+    assert progress.calibrate({'x': 0}, NOW) == ('done', 'Done')  # no date: none made up
+
+
+def test_record_line():
+    streams = ['hesai', 'livox_points']
+    assert progress.record(view(mode='record'), streams) == ('live', 'Recording')
+    assert progress.record(view('idle', None), streams) == ('todo', 'Needs sensors')
+    assert progress.record(view(hesai=lidar(sync='unsynced')), streams) == ('warn', 'Needs sync')
+    assert progress.record(view(hesai=lidar()), streams) == ('todo', 'Ready')
+    assert progress.record(view(hesai=lidar(sync='unsynced')), ['sbg']) == ('todo', 'Ready')  # no lidar stream chosen
+
+
+def test_review_line():
+    lib = SimpleNamespace(ready=False, rows=[])
+    nothing = SimpleNamespace(ix=None)
+    assert progress.review(lib, nothing) == ('todo', 'Looking…')
+    lib.ready = True
+    assert progress.review(lib, nothing) == ('todo', 'No recordings')
+    lib.rows = [{'path': '/r/a', 'name': 'yard'}]
+    assert progress.review(lib, nothing) == ('todo', '1 recording')
+    assert progress.review(lib, SimpleNamespace(ix=SimpleNamespace(path='/r/a'))) == ('todo', 'yard')
+    assert progress.review(lib, SimpleNamespace(ix=SimpleNamespace(path='/else/b'))) == ('todo', 'b')
+    assert progress.review(lib, SimpleNamespace(ix=ValueError())) == ('todo', '1 recording')  # a failed open
+
+
+def test_height_ramp_is_the_default_and_saved_styles_win():
+    s = pointstyle.PointStyle.from_dict({})
+    assert (s.transformer, s.gradient) == ('height', 'lynx')
+    rgb = pointstyle.gradient_rgb(np.array([0.0, 0.5, 1.0]), s)
+    assert [theme.to_hex(c) for c in rgb] == ['#2b7a78', '#6cc9b8', '#f6e7b8']
+    theme.use('White')
+    assert theme.to_hex(pointstyle.gradient_rgb(np.array([1.0]), s)[0]) == '#8a5600'
+    theme.use('Black')
+    old = pointstyle.PointStyle(transformer='flat', gradient='rainbow')
+    assert pointstyle.PointStyle.from_dict(old.to_dict()) == old
+
+
+def test_axis_range_ignores_stray_points():
+    z = np.linspace(0, 3, 2_000_000, dtype=np.float32)
+    z[np.random.default_rng(1).choice(len(z), 2000, replace=False)] = 500.0  # a few stray returns
+    z[1] = np.nan
+    s = pointstyle.PointStyle()
+    lo, hi = pointstyle.bounds(s, [z[:1_200_000], z[1_200_000:]])
+    assert -0.01 < lo < 0.1 and 2.9 < hi < 3.05
+    rgb = pointstyle.colorize(s, np.array([-50.0, lo, hi, 500.0], np.float32), (lo, hi))
+    assert (rgb[0] == rgb[1]).all() and (rgb[3] == rgb[2]).all()  # outside clamps to the end colours
+    exact = pointstyle.PointStyle(transformer='intensity')
+    assert pointstyle.bounds(exact, [np.array([0.0, 7.0, 255.0], np.float32)]) == (0.0, 255.0)
+    assert pointstyle.bounds(pointstyle.PointStyle(auto=False), [z]) == (-2.0, 4.0)
+    assert pointstyle.bounds(s, [np.empty(0, np.float32)]) == (0.0, 1.0)

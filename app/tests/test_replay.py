@@ -1,4 +1,5 @@
 """Replay screen: library, player (open, step, seek, play), timeline dropouts, calibration store and fallback."""
+from dataclasses import replace
 import json
 import shutil
 import threading
@@ -204,7 +205,8 @@ def test_timeline_shows_gap(qapp, win, mini_session_gap):
                    for k in map(QColor, colors))
 
     def trace_at(x):
-        return any(near(x, y, theme.T['axes']) for y in range(strip.height()))
+        rows = (y for y in range(strip.height()) if abs(y - strip.height() // 2) > 8)  # not the text's band: its
+        return any(near(x, y, theme.T['axes']) for y in rows)  # antialiased grey is the third axis colour now
     assert trace_at(col(start + 200_000_000))  # control: data before the gap is drawn
     inside = [x for x in range(col(start + 600_000_000), col(start + 2_400_000_000)) if abs(x - col(c)) > 3]
     assert not any(trace_at(x) for x in inside)
@@ -295,6 +297,7 @@ def test_rebuild_keeps_session(qapp, win, mini_session):
     sc = screen(win)
     wait_until(qapp, lambda: pl.shown == pl.wanted and sc.view.readout[0] == '3')
     assert sc.timeline.ix is pl.ix and len(sc.view.data) > 0
+    sc.view.set_style(replace(sc.view.style, transformer='flat'))  # sensor colours (the default colours by height)
     sc.view.set_color('liv', '#00839e')  # legend colour change rebuilds the window from inside the view's signal
     wait_until(qapp, lambda: pl.shown == pl.wanted)
     sc = screen(win)

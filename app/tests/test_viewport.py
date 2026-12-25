@@ -25,6 +25,7 @@ def black(qapp):
 @pytest.fixture
 def gl_view(qapp, black):
     v = PointViewport(preset='Top')
+    v.set_style(PointStyle(transformer='flat', gradient='rainbow'))  # these tests look at sensor colours and the rainbow
     v.resize(800, 600)
     v.show()
     for _ in range(3):
@@ -173,13 +174,13 @@ def test_legend_menu_emits_colours(qapp, black):
     acts = [a for a in m.actions() if not a.isSeparator()]
     names = [a.text() for a in acts]
     assert names[0] == 'Livox Mid-360 points' and not acts[0].isEnabled()
-    assert names[3] == 'Lavender      ✓'  # the current colour is ticked
+    assert names[2] == 'Teal      ✓'  # the current colour is ticked
     assert names[-2:] == ['Custom colour…', 'Reset to default']
-    acts[4].trigger()  # Ice
+    acts[5].trigger()  # Ice
     assert got == [('liv', '#7fe3ff')] and v.colors['liv'] == (0x7f, 0xe3, 0xff)
     assert v.legend.colors['liv'] == (0x7f, 0xe3, 0xff)
     m2 = v.legend.menu('liv', 'Livox Mid-360')
-    assert [a.text() for a in m2.actions()][4] == 'Ice      ✓'
+    assert [a.text() for a in m2.actions()][5] == 'Ice      ✓'
     [a for a in m2.actions() if a.text() == 'Reset to default'][0].trigger()
     assert got[-1] == ('liv', None) and v.colors['liv'] == theme.MODES['Black']['liv']
     m.deleteLater()
@@ -218,7 +219,7 @@ def test_legend_pick_in_main_window_rebuild_raises_nothing(qapp, xdg, black, mon
         v.colorChanged.connect(win.set_sensor_color)
         views.append(v)
         return v
-    monkeypatch.setattr(main_window, 'TABS', [('Live', make)] + main_window.TABS[1:])
+    monkeypatch.setattr(main_window, 'TABS', main_window.TABS[:2] + [('Calibrate', make)] + main_window.TABS[3:])
     win = main_window.MainWindow(Settings())
 
     def pick():
@@ -256,7 +257,7 @@ def test_bad_packed_array_and_nan_intensity(qapp, black):
     with warnings.catch_warnings():
         warnings.simplefilter('error')  # NaN must not warn on every live frame
         assert (pack(layers, v.colors)['c'][:, 3] == 255).all()
-        c = pack(layers, v.colors, PointStyle(transformer='intensity'))['c']  # NaN is bounds-free: lowest colour
+        c = pack(layers, v.colors, PointStyle(transformer='intensity', gradient='rainbow'))['c']  # NaN is bounds-free: lowest colour
         assert c[:, :3].tolist() == [[255, 0, 255], [255, 0, 255], [255, 0, 0]]
     v.deleteLater()
 

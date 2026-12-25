@@ -1,17 +1,19 @@
-"""Main window: header, text tabs, screen stack, footer. Rebuilt from scratch on theme change."""
+"""Main window: header, step bar, screen stack. Rebuilt from scratch on theme change."""
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMenu,
-                               QMessageBox, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QSizePolicy,
+                               QStackedWidget, QToolTip, QVBoxLayout, QWidget)
 
-from . import __version__, brand, theme
+from . import __version__, brand, progress, theme
 from .calib.screen import CalibScreen
-from .devices.screen import DevicesScreen
+from .devices.screen import DevicesScreen, zed_serials
+from .elements import STATES, StepBar, btn
 from .live.rigd_client import RigdClient
 from .live.screen import LiveScreen
 from .live.tap import Tap
@@ -22,33 +24,53 @@ from .sync.screen import SyncScreen
 from .settings import runtime_dir
 from .theme import T
 from .icons import brand_pixmap, icon
-from .widgets import H, L, ThemeSwitch, fbtn, ibtn, panel
+from .widgets import H, L, ThemeSwitch, V, ibtn, popup_menu, tabular
+
+# (name, factory(main_window) -> QWidget), in stack order
+TABS = [('Live', LiveScreen), ('Replay', ReplayScreen), ('Calibrate', CalibScreen), ('Sync', SyncScreen),
+        ('Devices', DevicesScreen)]
+# the step tiles, in the order of the work: (stack index, name); Ctrl+1..5 follow it
+STEPS = ((4, 'Connect'), (3, 'Sync'), (2, 'Calibrate'), (0, 'Record'), (1, 'Review'))
+STATUS_WIDTH = 520  # a longer status is cut (the whole text in its tooltip), so it never widens the window
 
 
-def placeholder(name):
-    def make(win):
-        return panel(H(None, L(f'{name.upper()}   ·   NOT BUILT YET', 'meta'), None), None)
-    return make
+class Status(QWidget):
+    """The header's status: an icon plus words. state: None, 'off', 'ok', 'warn', 'bad' or 'rec' (recording)."""
 
+    def __init__(self):
+        super().__init__()
+        self.full, self.state = '', None
+        self.icon, self.label = QLabel(), tabular(QLabel())
+        self.icon.setFixedSize(16, 16)
+        self.label.setTextFormat(Qt.PlainText)
+        self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self.setLayout(H(self.icon, self.label, spacing=8, margins=(0, 0, 0, 0)))
 
-# (tab name, factory(main_window) -> QWidget). Each screen task replaces its placeholder.
-TABS = [(n, placeholder(n)) for n in ('Live', 'Replay', 'Calibrate', 'Sync', 'Devices')]
-TABS[0] = ('Live', LiveScreen)
-TABS[1] = ('Replay', ReplayScreen)
-TABS[2] = ('Calibrate', CalibScreen)
-TABS[3] = ('Sync', SyncScreen)
-TABS[4] = ('Devices', DevicesScreen)
+    def text(self):
+        return self.full
+
+    def set(self, state, text, tip=''):
+        self.full, self.state = text, state
+        name, tok = ('circle-dot', 'rec') if state == 'rec' else STATES[state or 'none'][:2]
+        self.icon.setVisible(name is not None)
+        if name:
+            self.icon.setPixmap(icon(name, T[tok], 16, fill=T[tok] if state == 'rec' else None).pixmap(16, 16))
+        self.label.setStyleSheet(f'color: {T[tok]};')
+        self.label.ensurePolished()
+        shown = self.label.fontMetrics().elidedText(text, Qt.ElideRight, STATUS_WIDTH)
+        self.label.setText(shown)
+        self.setToolTip('\n'.join(x for x in (text if shown != text else '', tip) if x))
 
 
 def free_disk(path):
-    """'412 GB FREE' for the recordings folder itself, or None if it is missing or not writable.
+    """'412 GB free' for the recordings folder itself, or None if it is missing or not writable.
 
     Never falls back to a parent: an unmounted SSD would otherwise report the system disk.
     """
     p = Path(path)
     if not (p.is_dir() and os.access(p, os.W_OK)):
         return None
-    return f'{shutil.disk_usage(p).free / 1e9:,.0f} GB FREE'
+    return f'{shutil.disk_usage(p).free / 1e9:,.0f}\u00a0GB free'
 
 
 class MainWindow(QMainWindow):
@@ -58,23 +80,28 @@ class MainWindow(QMainWindow):
         self.setWindowTitle('Lynx Studio')
         avail = self.screen().availableGeometry()
         self.resize(min(1600, avail.width()), min(960, avail.height()))
-        self.cur = 0
         # rigd's client and the tap live on the window, so a theme rebuild keeps them (and a recording running in rigd)
         self.rigd, self.tap, self.live_name = RigdClient(settings), Tap(), 'session'
         self.rigd.changed.connect(self.tap.on_status)
         self.tap.start()
         self.ptp = Ptp(settings)  # starts ptp4l when nothing runs it; closeEvent stops it again (design.md section 9)
         self.ptp.open()
+        # open on Connect, unless a recording is already running (it outlived the last window): then on Record
+        self.cur = 0 if self.rigd.view()['mode'] == 'record' else 4
         self.build(settings.theme)
         self.rigd.changed.connect(self.refresh_footer)
+        self.rigd.changed.connect(self.refresh_steps)
+        self.rigd.ended.connect(self.rescan_libraries)  # the recording just made is counted on Review's tile
+        self.replay_player.opened.connect(self.refresh_steps)
         QShortcut(QKeySequence('Ctrl+R'), self, self.record_key)  # on the window, so a theme rebuild keeps one of each
-        for i in range(len(TABS)):
-            QShortcut(QKeySequence(f'Ctrl+{i + 1}'), self, lambda i=i: self.go(i))
-        QShortcut(QKeySequence(f'Ctrl+{len(TABS) + 1}'), self, lambda: self.open_design())
+        for n, (i, _) in enumerate(STEPS, 1):
+            QShortcut(QKeySequence(f'Ctrl+{n}'), self, lambda i=i: self.go(i))
+        QShortcut(QKeySequence(f'Ctrl+{len(STEPS) + 1}'), self, lambda: self.open_design())
         # ponytail: disk_usage runs on the GUI thread; a hung network mount would stall it. Move to a
         # worker if recordings ever live on NFS/SMB. U4 may also feed this from rigd status.
         self.disk_timer = QTimer(self, interval=5000, timeout=self.refresh_disk)
         self.disk_timer.start()
+        QTimer(self, interval=1000, timeout=self.refresh_steps).start()  # rigd reports nothing while no sensors run
 
     def build(self, mode):
         """(Re)build every widget in `mode`, keeping the current tab. Does not save the theme."""
@@ -90,60 +117,72 @@ class MainWindow(QMainWindow):
 
         hd = QWidget()
         hd.setObjectName('header')
-        hd.setFixedHeight(56)
+        hd.setFixedHeight(52)
         mark = QLabel()
-        mark.setPixmap(brand_pixmap(22))
+        mark.setPixmap(brand_pixmap(26))
         modes = self.theme_switch = ThemeSwitch(mode, self.set_theme)
-        gear = ibtn('settings', 'Settings', 18)
+        gear = self.gear = ibtn('settings', 'Settings', 20, T['fg3'])
+        gear.setIconSize(QSize(20, 20))
+        gear.setFixedSize(40, 40)
+        gear.setAccessibleName('Settings')
+        gear.setFocusPolicy(Qt.TabFocus)
         gear.clicked.connect(lambda: self.settings_menu(gear))
-        self.status = L('NO SENSORS RUNNING', 'badge')
-        self.status.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)  # a pill in the middle of the header, not its full height
-        self.disk = L('', 'meta')
+        self.status = Status()
+        self.status.set('off', 'No sensors running')
+        self.disk_icon = QLabel()
+        self.disk_icon.setPixmap(icon('alert', T['warn'], 16).pixmap(16, 16))
+        self.disk = tabular(L('', 'muted'))
         self.refresh_disk()
-        hd.setLayout(H(mark, L('Lynx Studio', 'word'), QWidget(), self.status, None, self.disk, QWidget(), modes, gear,
-                       spacing=12, margins=(20, 0, 18, 0)))
+        hd.setLayout(H(mark, L('Lynx Studio', 'word'), None, self.status, QWidget(), H(self.disk_icon, self.disk, spacing=8),
+                       modes, gear, spacing=12, margins=(24, 0, 24, 0)))
         outer.addWidget(hd)
 
-        tabs = QWidget()
-        tabs.setObjectName('tabs')
-        th = QHBoxLayout(tabs)
-        th.setContentsMargins(20, 0, 20, 0)
-        th.setSpacing(0)
+        # not shown, but the one place their rules live: the menu and Ctrl+R act through them, screens fill in `rates`
+        self.open_btn = btn('Open recordings folder', tip='Open the recordings folder in the file manager',
+                            icon_name='folder-open')
+        self.open_btn.clicked.connect(self.open_recordings)
+        self.rec_btn = btn('Record')
+        self.rec_btn.clicked.connect(lambda: self.stack.widget(0).toggle_record())  # the Live screen owns the name and rigd call
+        self.design_b = btn('Design a sensor rig…',
+                            tip='Plan a sensor rig on a vehicle: fields of view, coverage, blind spots (a window of its own, Ctrl+6)')
+        self.design_b.clicked.connect(lambda: self.open_design())
+        self.rates = L('')  # frame rates and lost packets, also the status's tooltip
+        for w in (self.open_btn, self.rec_btn, self.design_b, self.rates):
+            w.setParent(root)
+            w.hide()
+
+        self.steps = StepBar([n for _, n in STEPS], [i for i, _ in STEPS])
+        self.group = self.steps.group
+        for n, (i, _) in enumerate(STEPS, 1):
+            self.group.button(i).setToolTip(f'Ctrl+{n}')
+        outer.addLayout(V(self.steps, margins=(24, 0, 24, 12)))
         self.stack = QStackedWidget()
-        self.group = QButtonGroup(tabs)
-        for i, (n, make) in enumerate(TABS):
-            b = QPushButton(n)
-            b.setObjectName('tab')
-            b.setToolTip(f'Ctrl+{i + 1}')
-            b.setCheckable(True)
-            self.group.addButton(b, i)
-            th.addWidget(b)
+        for _, make in TABS:
             self.stack.addWidget(make(self))
         self.design = getattr(self, 'design', None)  # the process outlives a theme rebuild of this window
-        self.design_b = QPushButton('Design ↗')
-        self.design_b.setObjectName('tab')
-        self.design_b.setToolTip('Plan a sensor rig on a vehicle: fields of view, coverage, blind spots (a window of its own, Ctrl+6)')
-        self.design_b.clicked.connect(lambda: self.open_design())
-        th.addWidget(self.design_b)
-        th.addStretch(1)
-        outer.addWidget(tabs)
         outer.addWidget(self.stack, 1)
-
-        ft = QWidget()
-        ft.setObjectName('footer')
-        ft.setFixedHeight(40)
-        self.rates = L('HESAI — HZ   |   LIVOX — HZ   |   IMU — HZ   |   — PACKETS LOST', 'meta')
-        self.open_btn = fbtn('folder-open', 'OPEN RECORDINGS', 'Open the recordings folder in the file manager')
-        self.open_btn.clicked.connect(self.open_recordings)
-        self.rec_btn = fbtn('circle-dot', 'RECORD', '')
-        self.rec_btn.clicked.connect(lambda: self.stack.widget(0).toggle_record())  # the Live screen owns the name and rigd call
-        ft.setLayout(H(self.open_btn, self.rec_btn, QWidget(), self.rates, None, L(f'LYNX STUDIO   ·   V{__version__}', 'meta'),
-                       spacing=12, margins=(10, 0, 20, 0)))
-        outer.addWidget(ft)
         self.group.idClicked.connect(self.go)
+        self.library = self.stack.widget(1).library
+        self.library._scanned.connect(self.refresh_steps)
         self.go(self.cur)
         self.refresh_footer(self.rigd.view())
-        self.rigd.changed.emit(self.rigd.view())  # header status and footer rates, which the Live screen owns
+        self.rigd.changed.emit(self.rigd.view())  # the header status and rates, which the Live screen owns
+        self.refresh_steps()
+
+    def refresh_steps(self, *_):
+        v, live, settings = self.rigd.view(), self.stack.widget(0), self.settings
+        serials = zed_serials(self.stack.widget(4).scan, v, settings)
+        probe = self.sync_hist.res
+        for i, (state, line) in ((4, progress.connect(v, live.grew, settings, serials, time.time())),
+                                 (3, progress.sync(v, probe)),
+                                 (2, progress.calibrate(self.tap.extrinsic, time.time())),
+                                 (0, progress.record(v, settings.streams)),
+                                 (1, progress.review(self.library, self.replay_player))):
+            self.steps.set_step(i, state, line)
+
+    def rescan_libraries(self, *_):
+        for lib in self.findChildren(Library):
+            lib.rescan()
 
     def open_recordings(self):
         """The recordings folder in the file manager (created if missing, so the click always shows something)."""
@@ -152,27 +191,25 @@ class MainWindow(QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(root)))
 
     def refresh_footer(self, v):
-        """The Record button follows rigd: usable while previewing or recording, red and 'STOP' while recording."""
+        """`rec_btn` follows rigd: usable while previewing or recording, 'Stop recording' while recording."""
         rec = v['mode'] == 'record'
         b = self.rec_btn
         b.setEnabled(v['state'] == 'running' and v['mode'] in ('preview', 'record'))
-        b.setText(' STOP RECORDING' if rec else ' RECORD')
-        b.setToolTip('Stop the recording  (Ctrl+R)' if rec else 'Start recording  (Ctrl+R)' if b.isEnabled() else 'Start the live preview first (Live tab)')
+        b.setText('Stop recording' if rec else 'Record')
+        b.setToolTip('Stop the recording  (Ctrl+R)' if rec else 'Start recording  (Ctrl+R)' if b.isEnabled() else
+                     'Start the live preview first')
         b.setProperty('rec', rec)
-        b.setIcon(icon('circle-dot', T['rec'] if rec else T['fg3'] if b.isEnabled() else T['fg4'], 14, fill=T['rec'] if rec else None))
-        b.setStyle(b.style())  # re-polish: the rec property changed
 
     def record_key(self):
-        """Ctrl+R: Record / Stop recording, from any tab, when the footer's Record would work."""
+        """Ctrl+R: Record / Stop recording, from any screen, when `rec_btn` would work."""
         if self.rec_btn.isEnabled():
             self.stack.widget(0).toggle_record()
 
     def go(self, i):
         if i != 1 and getattr(self, 'replay_player', None):  # leaving Replay pauses it (a rebuild doesn't)
             self.replay_player.play(False)
-        if i == 1 and getattr(self, 'cur', 1) != 1:  # recordings made since the last look appear
-            for lib in self.findChildren(Library):
-                lib.rescan()
+        if i == 1 and self.stack.currentIndex() != 1:  # recordings made since the last look appear
+            self.rescan_libraries()
         self.cur = i
         self.group.button(i).setChecked(True)
         self.stack.setCurrentIndex(i)
@@ -184,8 +221,10 @@ class MainWindow(QMainWindow):
 
     def refresh_disk(self):
         free = free_disk(self.settings.recordings_root)
-        self.disk.setText(free or 'RECORDINGS FOLDER MISSING')
+        self.disk.setText(free or 'Recordings folder missing')
         self.disk.setStyleSheet('' if free else f"color: {T['warn']};")
+        self.disk.setToolTip(str(self.settings.recordings_root))
+        self.disk_icon.setVisible(not free)
 
     def set_sensor_color(self, key, hexc):
         """Save sensor `key`'s point colour for the current mode (None = default) and restyle."""
@@ -193,9 +232,12 @@ class MainWindow(QMainWindow):
         self.build(self.mode)
 
     def settings_menu(self, anchor):
-        m = QMenu(self)
-        m.addAction(f'RECORDINGS   {self.settings.recordings_root}').setEnabled(False)
+        m = popup_menu(self)
+        root = m.fontMetrics().elidedText(str(self.settings.recordings_root), Qt.ElideMiddle, 320)
+        m.addAction(f'Recordings: {root}'.replace('&', '&&')).setEnabled(False)
+        m.addAction('Open recordings folder').triggered.connect(self.open_btn.click)
         m.addAction('Change recordings folder…').triggered.connect(self.pick_root)
+        m.addSeparator()
         auto = m.addAction('Start live preview when the app opens')
         auto.setCheckable(True)
         auto.setChecked(self.settings.autostart_preview)
@@ -208,6 +250,10 @@ class MainWindow(QMainWindow):
         wm.setCheckable(True)
         wm.setChecked(brand.ENABLED)
         wm.toggled.connect(self.set_watermark)
+        m.addSeparator()
+        m.addAction('Design a sensor rig…\tCtrl+6').triggered.connect(self.design_b.click)
+        m.addSeparator()
+        m.addAction(f'Lynx Studio version {__version__}').setEnabled(False)
         m.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
         m.deleteLater()
 
@@ -218,7 +264,6 @@ class MainWindow(QMainWindow):
             self.status_note('Design is already open')
             return
         import subprocess
-        import time
         log = open(runtime_dir() / 'design.log', 'ab')
         self.design = subprocess.Popen([sys.executable, '-m', 'lynx_studio', '--design', *(['--software'] if software else [])],
                                        stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
@@ -238,8 +283,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(1000, watch)
 
     def status_note(self, text):
-        from PySide6.QtWidgets import QToolTip
-        QToolTip.showText(self.design_b.mapToGlobal(self.design_b.rect().bottomLeft()), text, self.design_b)
+        QToolTip.showText(self.gear.mapToGlobal(self.gear.rect().bottomLeft()), text, self.gear)
 
     def set_watermark(self, on):
         brand.ENABLED = self.settings.watermark = on

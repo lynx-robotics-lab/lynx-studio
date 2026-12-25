@@ -74,7 +74,7 @@ def test_preview_shows_frames(qapp, win):
     names = lambda: {n for n, *_ in scr.view.layers}
     wait_until(qapp, lambda: names() == {'hes', 'liv'} and scr.last['imu'] is not None)
     assert len(scr.view.data) > 1000 and scr.last['hz']['imu'] > 50
-    assert 'LIVE' in win.status.text() or 'SENSORS' in win.status.text()
+    assert 'live' in win.status.text() or 'sensors' in win.status.text()
     wait_until(qapp, lambda: scr.h_tag.text() == '● LIVE')  # status is 1 Hz
     assert scr.rec.isEnabled() and scr.sync_warn.isVisibleTo(scr)  # replay is never PTP: the warning shows, Record still works
     assert scr.sync_warn.text() == S.UNSYNCED_WARNING
@@ -92,7 +92,7 @@ def test_record_creates_session_then_returns_to_preview(qapp, win):
     wait_until(qapp, lambda: win.rigd.view()['mode'] == 'record' and win.rigd.view()['state'] == 'running')
     wait_until(qapp, lambda: (win.rigd.view()['raw'].get('bytes') or 0) > 0)
     assert scr.rec.text().strip() == 'Stop recording' and 'my_run' in scr.path.text()
-    assert win.status.text().startswith('● RECORDING')
+    assert win.status.text().startswith('Recording') and win.status.state == 'rec'
     # the lidar view is off while recording (no points drawn); Show and Hide switch it either way while it runs
     assert scr.lidar_paused and scr.show_lidar.isVisibleTo(scr) and not scr.hide_lidar.isVisibleTo(scr) and scr.view.n == 0
     scr.show_lidar.click()
@@ -154,7 +154,7 @@ def test_live_dropout_shown(qapp, win, replay):
     wait_until(qapp, lambda: win.rigd.view()['state'] == 'running')
     wait_until(qapp, lambda: scr.hl['hesai'][0] == 'red', 20)
     assert 'NO DATA FOR' in scr.hl['hesai'][1] and scr.h_tag.text().startswith('NO DATA FOR')
-    assert scr.view.tag[2] == 'rec' and 'DROPOUT' in win.status.text()
+    assert scr.view.tag[2] == 'rec' and 'dropout' in win.status.text()
     qapp.processEvents()
     assert scr.grab().width() > 0  # and the UI still paints
 
@@ -306,7 +306,7 @@ def test_stuck_rigd_reads_not_responding(qapp, win, monkeypatch):
     os.kill(pid, signal.SIGSTOP)  # alive, but its status file stops being rewritten
     try:
         wait_until(qapp, lambda: win.rigd.view()['message'] == 'rigd not responding', 10)
-        assert 'NOT RESPONDING' in live(win).alert.text().upper() and 'NOT RESPONDING' in win.status.text()
+        assert 'NOT RESPONDING' in live(win).alert.text().upper() and 'not responding' in win.status.text()
     finally:
         os.kill(pid, signal.SIGCONT)
     wait_until(qapp, lambda: win.rigd.view()['message'] == '')
@@ -366,10 +366,10 @@ def test_footer_says_estimated_loss_and_live_card_follows_the_ips(qapp, win):
     raw = {'hesai': hs, 'livox': {'lost': 0, 'loss_exact': True}}
     v = {'state': 'running', 'mode': 'preview', 'raw': raw, 'message': '', 'detail': '', 'pid': 1, 'session_dir': None}
     scr.header(v)
-    assert win.rates.text().endswith('3 PACKETS LOST (ESTIMATED)')
+    assert win.rates.text().endswith('3 packets lost (estimated)')
     hs['loss_exact'] = True
     scr.header(v)
-    assert win.rates.text().endswith('3 PACKETS LOST')
+    assert win.rates.text().endswith('3 packets lost')
     win.settings.hesai_ip, win.settings.livox_ip = '10.9.9.2', '10.9.9.3'
     scr.on_view(win.rigd.view())
     assert '10.9.9.2' in scr.h_addr.text() and '10.9.9.3' in scr.l_addr.text()

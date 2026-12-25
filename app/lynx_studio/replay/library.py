@@ -105,6 +105,7 @@ class Library(QWidget):
     def __init__(self, root):
         super().__init__()
         self.root, self.rows, self.current = root, [], None
+        self.ready = False  # the first scan has answered
         self.busy_lbl = L('', 'status')
         folder = ibtn('folder', 'Open folder')
         folder.clicked.connect(self.pick_folder)
@@ -137,7 +138,7 @@ class Library(QWidget):
         root, rows = msg
         if root != self.root:
             return
-        self.rows = [] if isinstance(rows, Exception) else rows
+        self.rows, self.ready = [] if isinstance(rows, Exception) else rows, True
         self.list.clear()
         for r in self.rows:
             it = QListWidgetItem()

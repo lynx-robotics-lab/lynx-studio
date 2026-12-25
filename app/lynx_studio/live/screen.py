@@ -174,12 +174,6 @@ def tint(lab, token):
     lab.setStyleSheet(f"color: {T[token]};" if token else '')
 
 
-def badge(lab, token):
-    """The header's readiness badge in a status colour (ok / warn / rec), neutral for None."""
-    c = T[token] if token else T['fg3']
-    lab.setStyleSheet(f"color: {c}; border: 1px solid {T[token] if token else T['edge']};")
-
-
 # rigd's messages, said for the person at the rig: (short, what to do). The full detail goes under it.
 TROUBLE = {'port busy': ('Sensor ports in use by another program', 'Close it (an old ROS driver?) and start the preview again.'),
            'disk full': ('Recordings disk full', 'Free some space, or pick another recordings folder in Settings.'),
@@ -266,7 +260,7 @@ class LiveScreen(QWidget):
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setStyleSheet('QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }')
-        h.addWidget(panel(V(scroll, div(), pinned, spacing=0, margins=(0, 0, 0, 0)), 360, (20, 18, 6, 18)))
+        h.addWidget(panel(V(scroll, div(), pinned, spacing=0, margins=(0, 0, 0, 0)), 380, (20, 18, 6, 18)))
 
         # while recording the lidar view and the camera images are off (the recording gets the CPU); each comes back on a click
         self.recording, self.lidar_paused = False, False
@@ -441,7 +435,7 @@ class LiveScreen(QWidget):
         self.h_addr, self.l_addr = L('', 'meta'), L('', 'meta')  # set in on_view: the addresses change in Devices
         hesai = V(H(L('Hesai Pandar40P', 'h'), None, self.h_tag), self.h_addr, spacing=3)
         hesai.addSpacing(10)
-        hesai.addLayout(H(a, None, b, c, spacing=18))
+        hesai.addLayout(H(a, None, b, c, spacing=12))
         hesai.addLayout(H(self.h_state, None, self.h_lost))
 
         self.l_tag = L('—', 'meta')
@@ -449,7 +443,7 @@ class LiveScreen(QWidget):
         self.l_lost = L('', 'meta')
         livox = V(H(L('Livox Mid-360', 'h'), None, self.l_tag), self.l_addr, spacing=3)
         livox.addSpacing(10)
-        livox.addLayout(H(a, None, b, c, spacing=18))
+        livox.addLayout(H(a, None, b, c, spacing=12))
         livox.addLayout(H(self.l_lost, None))
 
         self.name = QLineEdit(getattr(self.win, 'live_name', 'session'))
@@ -617,36 +611,37 @@ class LiveScreen(QWidget):
         self.refresh_view()
 
     def header(self, v):
-        """Window header status and footer rates."""
+        """Window header status and frame rates."""
         w, state, raw = self.win, v['state'], v['raw']
         red = [t for lvl, t in self.hl.values() if lvl == 'red']
         if state == 'failed' or (v['message'] and state == 'running'):
-            text, col = trouble(v['message'])[0].upper(), 'rec'
+            text, col = trouble(v['message'])[0], 'bad'
         elif state == 'idle':
-            text, col = 'NO SENSORS RUNNING', None
+            text, col = 'No sensors running', 'off'
         elif state != 'running':
-            text, col = 'STARTING SENSORS…' if state == 'starting' else 'STOPPING…', None
+            text, col = 'Starting sensors…' if state == 'starting' else 'Stopping…', 'off'
         elif v['mode'] == 'record':
-            text, col = (f'● RECORDING · {hms(elapsed(raw))}' + ('  ·  DATA DROPOUT' if red else '')
-                         + ('' if all_synced(raw) else '  ·  UNSYNCED'), 'rec')
+            text, col = (f'Recording {hms(elapsed(raw))}' + (', data dropout' if red else '')
+                         + ('' if all_synced(raw) else ', unsynced'), 'rec')
         else:
             n = (sum(1 for lvl, _ in self.hl.values() if lvl != 'off') + bool((raw.get('sbg') or {}).get('connected'))
                  + sum(1 for z in (raw.get('zed') or {}).values() if z.get('state') == 'running'))
             synced = all_synced(raw)
-            text = ('PREVIEW  ·  DATA DROPOUT' if red else f'{n} SENSORS LIVE  ·  PTP LOCKED  ·  READY TO RECORD' if synced
-                    else f'{n} SENSORS LIVE  ·  NOT SYNCED')
-            col = 'rec' if red else 'ok' if synced else 'warn'
-        if getattr(w, 'status', None):
-            w.status.setText(text)
-            badge(w.status, col)
-        if getattr(w, 'rates', None):
-            hz = self.last['hz'] if self.last else {}
+            live = f"{n} sensor{'' if n == 1 else 's'} live"
+            text = 'Preview, data dropout' if red else f'{live}, PTP locked, ready to record' if synced else f'{live}, not synced'
+            col = 'bad' if red else 'ok' if synced else 'warn'
+        hz = self.last['hz'] if self.last and state == 'running' else {}
+        if hz:
             lost = sum((raw.get(k) or {}).get('lost', 0) for k in ('hesai', 'livox'))
-            est = ' (ESTIMATED)' if any(s and not s.get('loss_exact') for s in (raw.get('hesai'), raw.get('livox'))) else ''
-            f = lambda k: f"{hz[k]:.1f}" if k in hz and v['state'] == 'running' else '—'
-            w.rates.setText(f"HESAI {f('hes')} HZ   |   LIVOX {f('liv')} HZ   |   IMU {hz.get('imu', 0):.0f} HZ   |   "
-                            f"{lost:,} PACKETS LOST{est}" if hz and v['state'] == 'running' else
-                            'HESAI — HZ   |   LIVOX — HZ   |   IMU — HZ   |   — PACKETS LOST')
+            est = ' (estimated)' if any(s and not s.get('loss_exact') for s in (raw.get('hesai'), raw.get('livox'))) else ''
+            f = lambda k: f"{hz[k]:.1f}" if k in hz else 'unknown'
+            rates = f"Hesai {f('hes')} Hz, Livox {f('liv')} Hz, IMU {hz.get('imu', 0):.0f} Hz, {lost:,} packets lost{est}"
+        else:
+            rates = ''
+        if getattr(w, 'rates', None):
+            w.rates.setText(rates)
+        if getattr(w, 'status', None):
+            w.status.set(col, text, rates)
 
     def refresh_view(self):
         """The viewport's tag and readout, from rigd's state and the newest frame."""

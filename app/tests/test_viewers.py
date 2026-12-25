@@ -144,6 +144,7 @@ def test_split_and_viewer_are_saved_and_restored(qapp, xdg):
     w = MainWindow(s)
     w.resize(1400, 900)
     w.show()
+    w.go(0)  # the app opens on Connect
     qapp.processEvents()
     lv = w.findChildren(LiveScreen)[0]
     assert lv.orient == 'right' and lv.split.orientation() == Qt.Horizontal and lv.strip_box.isVisible()
@@ -157,6 +158,7 @@ def test_split_and_viewer_are_saved_and_restored(qapp, xdg):
     w2 = MainWindow(Settings())
     w2.resize(1400, 900)
     w2.show()
+    w2.go(0)
     qapp.processEvents()
     lv2 = w2.findChildren(LiveScreen)[0]
     assert lv2.pages.currentIndex() == 2 and lv2.split.orientation() == Qt.Vertical
