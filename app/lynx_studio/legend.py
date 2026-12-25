@@ -1,10 +1,11 @@
 """Clickable per-sensor legend that sits over a viewport: click a sensor to change its point colour."""
 from PySide6.QtCore import QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QColorDialog, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QColorDialog, QPushButton, QVBoxLayout, QWidget
 
 from .icons import swatch
 from .theme import SWATCHES, T, to_hex
+from .widgets import popup_menu
 
 # (key, display name, short HUD label)
 SENSORS = (('hes', 'Hesai Pandar40P', 'HESAI'), ('liv', 'Livox Mid-360', 'LIVOX'))
@@ -22,7 +23,7 @@ class Legend(QWidget):
         v.setSpacing(0)
         self.btns = {}
         for key, name, _ in sensors:
-            b = QPushButton(f' {name.upper()}   ▾')
+            b = QPushButton(f' {name}  ▾')
             b.setObjectName('legend')
             b.setIconSize(QSize(9, 9))
             b.setToolTip(f'Change {name} point colour')
@@ -39,7 +40,7 @@ class Legend(QWidget):
 
     def menu(self, key, name):
         """The colour menu for `key`: mode swatches (current one ticked), custom colour, reset."""
-        m = QMenu(self.btns[key])
+        m = popup_menu(self.btns[key])
         m.addAction(f'{name} points').setEnabled(False)
         cur = to_hex(self.colors[key])
         sw = SWATCHES[T['mode']]

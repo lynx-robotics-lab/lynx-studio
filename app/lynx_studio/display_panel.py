@@ -1,13 +1,13 @@
 """The viewport's "Display" popover: rviz2 PointCloud2 options (colour transformer, gradient, range, size, decay)."""
 from dataclasses import replace
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QColorDialog, QDoubleSpinBox, QFrame, QGridLayout, QPushButton, QWidget
 
 from .icons import swatch
 from .pointstyle import AXES, GRADIENTS, TRANSFORMERS
-from .theme import to_hex
+from .theme import T, to_hex
 from .widgets import H, L, ibtn, toggles
 
 
@@ -22,7 +22,6 @@ def gear_button(on_click, parent=None):
 
 def flag(text, tip, cb):
     b = QPushButton(text)
-    b.setObjectName('mt')
     b.setCheckable(True)
     b.setToolTip(tip)
     b.clicked.connect(lambda on: cb(on))
@@ -51,6 +50,9 @@ class DisplayPanel(QFrame):
     def __init__(self, parent, style, decay, apply):
         super().__init__(parent, Qt.Popup)
         self.setObjectName('pop')
+        self.setWindowFlag(Qt.NoDropShadowWindowHint)
+        self.setWindowFlag(Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)  # rounded corners
         self.style, self.apply = style, apply
         g = self.grid = QGridLayout(self)
         g.setContentsMargins(16, 14, 16, 14)
@@ -68,34 +70,42 @@ class DisplayPanel(QFrame):
             g.addWidget(box, i, 1)
             self.rows[key] = (lab, box)
 
-        self.by = toggles([t.upper() for t in TRANSFORMERS], 0, lambda i: self.set(transformer=TRANSFORMERS[i]))
+        self.by = toggles([t.capitalize() for t in TRANSFORMERS], 0, lambda i: self.set(transformer=TRANSFORMERS[i]))
         self.by.setToolTip('What colours the points: the sensor colour, intensity, one axis, or height (Z)')
         self.axis = toggles(list(AXES), 2, lambda i: self.set(axis=i))
-        self.grad = toggles(['RAINBOW', 'MIN / MAX'], 0, lambda i: self.set(gradient=GRADIENTS[i]))
-        self.inv = flag('INVERT', 'Swap the ends of the gradient', lambda on: self.set(invert=on))
+        self.grad = toggles(['Rainbow', 'Min / max', 'Lynx'], 0, lambda i: self.set(gradient=GRADIENTS[i]))
+        self.inv = flag('Invert', 'Swap the ends of the gradient', lambda on: self.set(invert=on))
         self.cmin, self.cmax = QPushButton(), QPushButton()
         for b, field in ((self.cmin, 'c_min'), (self.cmax, 'c_max')):
             b.setObjectName('legend')
             b.setIconSize(QSize(12, 12))
             b.setToolTip('Pick the colour')
             b.clicked.connect(lambda _=False, f=field: self.pick(f))
-        self.auto = flag('AUTO', 'Use the lowest and highest value in the cloud', lambda on: self.set(auto=on))
+        self.auto = flag('Auto', 'Use the lowest and highest value in the cloud', lambda on: self.set(auto=on))
         self.lo, self.hi = (spin(-10000, 10000, 1, '', lambda v, e=e: self.bound(e, v), 2) for e in (0, 1))
         self.size = spin(1, 20, 0.5, ' px', lambda v: self.set(size=v))
         self.decay = spin(0, 30, 0.5, ' s', lambda v: self.set(decay=v))
         for sp in (self.lo, self.hi, self.size, self.decay):
             sp.setFixedWidth(78)
-        row('flat', 'COLOUR', L('One colour per sensor: click its name, bottom-left of the view.', 'body', wrap=True))
-        row('tr', 'COLOUR BY', self.by)
-        row('axis', 'AXIS', self.axis)
-        row('grad', 'GRADIENT', self.grad, self.inv)
-        row('mm', 'MIN / MAX', self.cmin, self.cmax)
-        row('range', 'RANGE', self.auto, self.lo, self.hi)
-        row('size', 'POINT SIZE', self.size)
+        row('flat', 'Colour', L('One colour per sensor: click its name, bottom-left of the view.', 'body', wrap=True))
+        row('tr', 'Colour by', self.by)
+        row('axis', 'Axis', self.axis)
+        row('grad', 'Gradient', self.grad, self.inv)
+        row('mm', 'Min / max', self.cmin, self.cmax)
+        row('range', 'Range', self.auto, self.lo, self.hi)
+        row('size', 'Point size', self.size)
         if decay:
-            row('decay', 'DECAY TIME', self.decay)
+            row('decay', 'Decay time', self.decay)
         g.setColumnStretch(1, 1)
         self.sync(style)
+
+    def paintEvent(self, _e):  # QSS paints no background on a translucent window
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QColor(T['edge']))
+        p.setBrush(QColor(T['chrome']))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 14, 14)
+        p.end()
 
     def set(self, **kw):
         self.apply(replace(self.style, **kw))

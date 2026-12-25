@@ -7,12 +7,13 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
 from PySide6.QtWidgets import QSplashScreen
 
-from .fonts import MONO, SANS
+from .fonts import SANS
 from .icons import brand_pixmap
+from .theme import MODES
 
 APP = 'Lynx Studio'
 ENABLED = True
-BG = QColor('#0c0b10')  # the Black theme's void: the splash is always dark, before any theme is applied
+DARK = MODES['Black']  # the splash is always dark, before any theme is applied
 
 
 def splash(version):
@@ -20,19 +21,19 @@ def splash(version):
     W, H = 560, 320
     pm = QPixmap(W * 2, H * 2)
     pm.setDevicePixelRatio(2)
-    pm.fill(BG)
+    pm.fill(QColor(DARK['void']))
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
     p.setRenderHint(QPainter.SmoothPixmapTransform)
     p.drawPixmap(int(W / 2 - 56), 54, brand_pixmap(112))
-    p.setPen(QColor(240, 240, 245))
+    p.setPen(QColor(DARK['fg']))
     f = QFont(SANS, 26)
     f.setWeight(QFont.DemiBold)
     p.setFont(f)
     p.drawText(QRectF(0, 180, W, 44), Qt.AlignHCenter | Qt.AlignVCenter, APP)
-    p.setPen(QColor(150, 148, 165))
-    p.setFont(QFont(MONO, 9))
-    p.drawText(QRectF(0, 228, W, 20), Qt.AlignHCenter | Qt.AlignVCenter, f'LYNX ROBOTICS LAB  ·  {version}')
+    p.setPen(QColor(DARK['fg3']))
+    p.setFont(QFont(SANS, 10))
+    p.drawText(QRectF(0, 228, W, 20), Qt.AlignHCenter | Qt.AlignVCenter, f'Lynx Robotics Lab, version {version}')
     p.end()
     s = QSplashScreen(pm, Qt.WindowStaysOnTopHint)
     s.show()

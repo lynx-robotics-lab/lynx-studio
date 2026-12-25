@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QMatrix4
 from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLFunctions_3_3_Core, QOpenGLShader, QOpenGLShaderProgram,
                               QOpenGLVertexArrayObject)
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
-from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from . import brand, theme
 from .display_panel import DisplayPanel, gear_button
@@ -27,7 +27,7 @@ from .theme import T, to_rgb
 from .widgets import toggles
 
 VERTEX = np.dtype([('p', '<f4', 3), ('c', 'u1', 4)])  # 16 B/vertex, interleaved
-CMODES = ('flat', 'intensity', 'height')  # the SENSOR / INTENSITY / HEIGHT toggles are shortcuts for these transformers
+CMODES = ('flat', 'intensity', 'height')  # the Sensor / Intensity / Height toggles are shortcuts for these transformers
 GROUND_Z = -1.6  # the range rings sit on the ground plane (preview2.py)
 RING_RADII = (5, 10, 15, 20, 25)
 FOV = math.degrees(2 * math.atan(0.5))  # the preview's focal length f = viewport height
@@ -97,7 +97,7 @@ class PointViewport(QOpenGLWidget):
     """Orbit (left drag), pan (middle or shift-drag), zoom (wheel). Presets '3D', 'Top', 'Side'.
 
     HUD parts are opt-in: `legend` (clickable sensor colours, bottom-left), `counts` (point counts line),
-    `controls` (SENSOR / INTENSITY / HEIGHT, the Display gear and 3D / TOP / SIDE toggles), `sources` (an extra first toggle
+    `controls` (Sensor / Intensity / Height, the Display gear and 3D / Top / Side toggles), `sources` (an extra first toggle
     row, e.g. FUSED / HESAI / LIVOX, reported via `sourceChanged`; `source` / `set_source` pick the checked one).
     `set_readout` and `set_tag` set the big bottom-right number and the top-left tag. `view_state()` /
     `set_view_state()` carry the camera across a window rebuild. `settings` (a `Settings`) loads and saves the shared
@@ -137,16 +137,16 @@ class PointViewport(QOpenGLWidget):
             self.controls.setAttribute(Qt.WA_TranslucentBackground)
             v = QVBoxLayout(self.controls)
             v.setContentsMargins(16, 12, 0, 0)
-            v.setSpacing(4)
+            v.setSpacing(6)
+            v.setSizeConstraint(QLayout.SetFixedSize)  # owners add to the rows later: the overlay follows
             if sources:
-                self.source_toggles = toggles([s.upper() for s in sources], source, self.sourceChanged.emit)
+                self.source_toggles = toggles(list(sources), source, self.sourceChanged.emit)
                 v.addWidget(self.source_toggles)
-            self.cmode_toggles = toggles(['SENSOR', 'INTENSITY', 'HEIGHT'], 0,
+            self.cmode_toggles = toggles(['Sensor', 'Intensity', 'Height'], 0,
                                          lambda i: self.set_style(replace(self.style, transformer=CMODES[i])))
             self.cmode_toggles.group.setExclusive(False)  # Axis (picked in Display) leaves none of the three checked
-            lay = self.cmode_toggles.layout()
-            lay.insertWidget(lay.count() - 1, self.gear)  # before the row's stretch: the gear sits right after HEIGHT
-            self.preset_toggles = toggles(['3D', 'TOP', 'SIDE'], list(PRESETS).index(preset),
+            self.cmode_toggles.row.addWidget(self.gear)  # in the track, right after Height
+            self.preset_toggles = toggles(['3D', 'Top', 'Side'], list(PRESETS).index(preset),
                                           lambda i: self.set_preset(list(PRESETS)[i]))
             v.addWidget(self.cmode_toggles)
             v.addWidget(self.preset_toggles)
@@ -212,12 +212,14 @@ class PointViewport(QOpenGLWidget):
         self.styleChanged.emit(st)
 
     def _sync_controls(self):
-        """Toggles and popover show `self.style`; Axis checks none of SENSOR / INTENSITY / HEIGHT."""
+        """Toggles and popover show `self.style`; Axis checks none of Sensor / Intensity / Height."""
         if self.controls:
             for i, m in enumerate(CMODES):
                 self.cmode_toggles.group.button(i).setChecked(m == self.style.transformer)
         if self.panel:
             self.panel.sync(self.style)
+        if self.legend:  # sensor colours are only what is drawn under Sensor
+            self.legend.setVisible(self.style.transformer == 'flat')
 
     def show_panel(self):
         """The Display popover under the gear."""
@@ -407,17 +409,17 @@ class PointViewport(QOpenGLWidget):
         W, Hh = self.width(), self.height()
         mono = lambda s: QFont(MONO, s)
         top = self.controls.geometry().bottom() + 6 if self.controls else 0  # tag goes under the toggles
-        hold = top + (60 if self.tag else 0)  # near-opaque behind every toggle row and the tag, then fade out
-        fade = max(96, hold + 40)
-        g = QLinearGradient(0, 0, 0, fade)
-        c0, c1 = QColor(T['void']), QColor(T['void'])
-        c0.setAlpha(235)
-        c1.setAlpha(0)
-        g.setColorAt(0, c0)
-        g.setColorAt(hold / fade, c0)
-        g.setColorAt(1, c1)
-        p.fillRect(QRectF(0, 0, W, fade), g)  # keeps HUD text legible over points
-        if self.tag:
+        if self.tag:  # the toggles have their own track; the tag needs a scrim to stay legible over points
+            hold = top + 60
+            fade = hold + 40
+            g = QLinearGradient(0, 0, 0, fade)
+            c0, c1 = QColor(T['void']), QColor(T['void'])
+            c0.setAlpha(235)
+            c1.setAlpha(0)
+            g.setColorAt(0, c0)
+            g.setColorAt(hold / fade, c0)
+            g.setColorAt(1, c1)
+            p.fillRect(QRectF(0, 0, W, fade), g)
             label, value, col = self.tag
             p.setFont(mono(9))
             p.setPen(QColor(T['fg3']))

@@ -1,6 +1,6 @@
 """RViz2-style point colouring (PointCloud2 display): colour transformer, gradient, range, size, decay.
 
-Everything here is pure numpy and safe off the GUI thread: `viewport.pack` calls `colorize` in the tap and replay
+Everything here is numpy and safe off the GUI thread: `viewport.pack` calls `colorize` in the tap and replay
 workers, so the viewport only uploads bytes. One `PointStyle` is shared by every viewport (Live, Replay, Calibrate);
 only Flat colour is per sensor (the legend's colours, `Settings.point_color`).
 """
@@ -9,21 +9,24 @@ from dataclasses import asdict, dataclass, fields, replace
 
 import numpy as np
 
+from .theme import MODES, T, to_rgb
+
 TRANSFORMERS = ('flat', 'intensity', 'axis', 'height')  # 'height' is axis Z, kept as the common shortcut
-GRADIENTS = ('rainbow', 'minmax')
+GRADIENTS = ('rainbow', 'minmax', 'lynx')  # 'lynx' is the theme's teal to cream ramp
 AXES = 'XYZ'
 DECAY_MAX_POINTS = 2_000_000  # decay never holds more than this many points (32 MB of vertices)
+AXIS_SAMPLE = 100_000  # the automatic axis range reads about this many points
 
 
 @dataclass(frozen=True)
 class PointStyle:
-    transformer: str = 'flat'
+    transformer: str = 'height'
     axis: int = 2  # 0 X, 1 Y, 2 Z; used by 'axis'
-    gradient: str = 'rainbow'
+    gradient: str = 'lynx'
     c_min: tuple = (124, 92, 255)  # 'minmax' gradient colours: readable on both the Black and the White viewport
     c_max: tuple = (255, 208, 138)
     invert: bool = False
-    auto: bool = True  # min/max of the cloud (rviz "Autocompute Intensity/Value Bounds")
+    auto: bool = True  # bounds from the cloud, see `bounds` (rviz "Autocompute Intensity/Value Bounds")
     i_range: tuple = (0.0, 255.0)  # manual bounds, intensity
     a_range: tuple = (-2.0, 4.0)  # manual bounds, axis / height (metres)
     size: float = 2.0  # px
@@ -83,6 +86,10 @@ def gradient_rgb(t, style):
         t = 1.0 - t
     if style.gradient == 'rainbow':
         return LUT[(t * 255 + 0.5).astype(np.uint8)]
+    if style.gradient == 'lynx':
+        stops = np.array([to_rgb(c) for c in T.get('ramp', MODES['Black']['ramp'])], np.float32)  # get: mid theme change
+        at = np.linspace(0, 1, len(stops))
+        return (np.stack([np.interp(t, at, stops[:, k]) for k in range(3)], -1) + 0.5).astype(np.uint8)
     lo, hi = np.asarray(style.c_min, np.float32), np.asarray(style.c_max, np.float32)
     return (lo + (hi - lo) * t[:, None] + 0.5).astype(np.uint8)
 
@@ -97,13 +104,21 @@ def channel(style, xyz, intensity):
 
 
 def bounds(style, chans):
-    """(lo, hi) for `chans` (one array per layer): the cloud's own min/max when `auto`, else the manual spin boxes."""
+    """(lo, hi) for `chans` (one array per layer): the manual spin boxes unless `auto`. Automatic: intensity takes the
+    cloud's own min/max; an axis takes its 1st and 99th percentile (of at most about AXIS_SAMPLE points), so a few stray
+    returns do not squash every colour into one shade. Values outside clamp to the end colours."""
     if not style.auto:
         return style.i_range if style.transformer == 'intensity' else style.a_range
-    fin = [c[np.isfinite(c)] for c in chans]
+    axis = style.transformer != 'intensity'
+    step = max(1, sum(len(c) for c in chans) // AXIS_SAMPLE) if axis else 1
+    fin = [c[::step] for c in chans]
+    fin = [c[np.isfinite(c)] for c in fin]
     fin = [c for c in fin if len(c)]
     if not fin:
         return 0.0, 1.0
+    if axis:
+        lo, hi = np.percentile(np.concatenate(fin), (1, 99))
+        return float(lo), float(hi)
     return float(min(c.min() for c in fin)), float(max(c.max() for c in fin))
 
 
