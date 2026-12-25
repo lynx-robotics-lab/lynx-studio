@@ -153,9 +153,11 @@ class CamImage(QWidget):
         r = p.fontMetrics().boundingRect(0, 0, W - 48, 200, flags, self.text)
         box = QRectF(14, H - 14 - r.height() - 10, r.width() + 20, r.height() + 10)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(0, 0, 0, 180))
+        chip = QColor(T['void'])  # the same chip as the names on the two lidar views
+        chip.setAlpha(215)
+        p.setBrush(chip)
         p.drawRoundedRect(box, 8, 8)
-        p.setPen(QColor('#ffffff'))  # on the dark chip over the picture, in both modes
+        p.setPen(QColor(T['fg']))
         p.drawText(box.adjusted(10, 5, -8, -5), flags, self.text)
         p.end()
 
