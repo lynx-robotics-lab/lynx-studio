@@ -137,8 +137,7 @@ class CalibScreen(QWidget):
 
         self.pages, self.sides, self.bars = QStackedWidget(), QStackedWidget(), QStackedWidget()
         for view, side, bar in ((lidar_view, self.lidar_pane, self.actions),
-                                *((p, getattr(p, 'pane', None) or QWidget(), getattr(p, 'bar', None) or QWidget())
-                                  for p in (self.cam_page, self.scene_page))):  # until they have their own
+                                *((p, p.pane, p.bar) for p in (self.cam_page, self.scene_page))):
             self.pages.addWidget(view)
             self.sides.addWidget(side)
             self.bars.addWidget(bar)

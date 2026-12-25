@@ -202,7 +202,7 @@ def test_scene_page_capture_solve_accept(qapp, xdg, monkeypatch, tmp_path):
     saved = list((tmp_path / 'lynx-studio' / 'scene').glob('32957407-*.npz'))
     assert len(saved) == 1 and np.load(saved[0])['lidar'].dtype == np.float32
     assert page.st.result is not None, page.st.msg
-    assert np.linalg.norm(page.st.result['T'][:3, 3] - T[:3, 3]) < 0.01 and 'LIVOX → CAMERA' in page.res_l.text()
+    assert np.linalg.norm(page.st.result['T'][:3, 3] - T[:3, 3]) < 0.01 and 'Livox to camera' in page.res_l.text()
     page.accept()
     e = calibration.cameras()['32957407']
     assert e['method'] == 'scene_depth' and e['lidar_frame'] == 'livox' and np.allclose(e['T_cam_lidar'], page.T(), atol=1e-6)
@@ -211,3 +211,52 @@ def test_scene_page_capture_solve_accept(qapp, xdg, monkeypatch, tmp_path):
 
 def depth_noise(d, rng=np.random.default_rng(3)):
     return d + rng.normal(0, 0.005, d.shape).astype(np.float32)
+
+
+def test_scene_page_says_the_step_it_is_at(qapp, xdg, monkeypatch):
+    """Depth off is said before a capture, with the way there; a result is used only by the click."""
+    from lynx_studio import calibration
+    from lynx_studio.calib import camlidar_flow as F, scene_page as P
+    from lynx_studio.main_window import MainWindow
+    from lynx_studio.settings import Settings
+
+    s = Settings()
+    s.cameras = [{'serial': 32957407, 'resolution': 'HD720', 'fps': 15, 'enabled': True}]
+    status = {}
+    monkeypatch.setattr(P, 'zed_status', lambda serial: status)
+    monkeypatch.setattr(F, 'full_res', lambda serial, on: None)
+    monkeypatch.setattr(P.shm, 'latest', lambda serial: None)
+    win = MainWindow(s)
+    win.go(2)
+    scr = win.stack.widget(2)
+    scr.set_mode(2)
+    page = scr.scene_page
+    main = lambda: [b.text() for b in (page.way.button, page.cancel_b, page.capture_b, page.solve_b, page.reject_b,
+                                       page.accept_b) if b.objectName() == 'primary' and not b.isHidden()]
+    assert page.head.title_l.text() == 'Depth is off' and not page.capture_b.isEnabled()
+    assert page.way.button.text() == 'Go to Record' and page.rows['depth'].state == 'warn'
+    status.update(depth='on', depth_mode='NEURAL_PLUS')
+    page.poll()  # noticed without a click
+    assert page.head.title_l.text() == 'Capture a view' and main() == ['Capture view'] and page.capture_b.isEnabled()
+    assert page.rows['depth'].state == 'ok' and page.way.button.isHidden() and page.rows['pts'].state == 'warn'
+    view = {'depth': np.ones((4, 4), np.float32), 'lidar': np.zeros((10, 3)), 'board': None, 'img': None,
+            'K': K, 'spec': None}
+    page.st.views = [view]
+    page.refresh()
+    assert page.head.title_l.text() == 'Ready to solve' and main() == ['Solve']
+    page.st.result = {'T': np.eye(4), 'per_view': [1], 'good': 900, 'seen': 1000, 'rms_mm': 12.0, 'agree': 2, 'starts': 8,
+                      'rival': 0.3, 'offset_cm': 0.0, 'gravity_deg': None, 'livox_x_deg': 10.0, 'hesai_0_deg': None,
+                      'boards': [None]}
+    page.refresh()
+    assert page.head.title_l.text() == 'Check this one carefully' and page.head.state == 'warn' and main() == ['Use it']
+    assert page.fit['match'].value_l.text() == '90%' and page.fit['agree'].state == 'warn'
+    assert 'Livox to camera' in page.res_l.text() and page.accept_b.isEnabled()
+
+    def fail(*a):
+        raise OSError('disk full')
+    monkeypatch.setattr(calibration, '_write', fail)
+    page.accept_b.click()
+    assert page.st.result and page.accept_b.isEnabled() and 'disk full' in page.bar.sub.full
+    page.reject_b.click()
+    assert page.st.result is None and not (xdg / 'lynx-studio' / 'calibration.json').exists()
+    win.close()
