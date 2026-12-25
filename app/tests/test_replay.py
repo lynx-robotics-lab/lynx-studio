@@ -982,3 +982,37 @@ def test_a_missing_correction_file_is_named(qapp, win, mini_session, tmp_path):
     assert sc.message_head.title_l.text() == "The Hesai frames can't be decoded"
     assert 'hesai_correction.dat' in sc.message_head.sub_l.text().replace('\u200b', '')
     assert 'hesai_correction.dat' in bar(sc)[1]
+
+
+
+def test_tabbing_into_a_searched_list_lands_on_a_row_that_shows(qapp, win, mini_session, tmp_path):
+    for name in ('alpha', 'beta'):
+        copy_of(mini_session, tmp_path / 'root' / name, name=name)
+    lib = screen(win).library
+    lib.rescan(str(tmp_path / 'root'))
+    wait_until(qapp, lambda: lib.list.count() == 2)
+    lib.search.setText('beta' if lib.rows[0]['name'] == 'alpha' else 'alpha')
+    win.show()
+    win.activateWindow()
+    assert QTest.qWaitForWindowActive(win)
+    lib.list.setFocus()
+    assert not lib.list.currentItem().isHidden()
+
+
+def test_a_rescan_rebuilds_only_the_rows_that_changed(qapp, win, mini_session, tmp_path):
+    root = tmp_path / 'root'
+    for name, day in (('old', 1), ('new', 2)):
+        copy_of(mini_session, root / name, name=name, created_utc=f'2026-12-0{day}T09:00:00Z')
+    lib = screen(win).library
+    lib.rescan(str(root))
+    wait_until(qapp, lambda: lib.list.count() == 2)
+    row = lambda name: next(lib.list.itemWidget(lib.list.item(i)) for i, r in enumerate(lib.rows) if r['name'] == name)
+    lib.list.setCurrentRow(1)  # 'old'
+    before = row('old'), row('new')
+    copy_of(mini_session, root / 'latest', name='latest', created_utc='2026-12-03T09:00:00Z')
+    lib.rescan()
+    wait_until(qapp, lambda: lib.list.count() == 3)
+    assert (row('old'), row('new')) == before and lib.list.currentItem().data(256) == str(root / 'old')
+    lib.set_recording(str(root / 'new'))
+    assert row('old') is before[0] and row('new').words == 'Recording now'
+    assert lib.list.currentItem().data(256) == str(root / 'old')

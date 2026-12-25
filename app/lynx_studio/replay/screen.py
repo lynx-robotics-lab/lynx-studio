@@ -31,10 +31,6 @@ def timecode(t_ns):
     return datetime.fromtimestamp(t_ns / 1e9, timezone.utc).strftime('%H:%M:%S.%f')[:-3]
 
 
-def sentence(text):
-    return text[:1].upper() + text[1:]
-
-
 def breakable(text):
     """`text` for a wrapping rich-text label: a long path may break after '/' and '_'."""
     return escape(text, quote=False).replace('/', '/\u200b').replace('_', '_\u200b')

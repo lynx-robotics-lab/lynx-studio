@@ -144,6 +144,7 @@ class Row(QWidget):
 
     def __init__(self, r, code):
         super().__init__()
+        self.key = r, code  # what it shows: an unchanged row is kept
         self.ring = False  # the list's keyboard cursor is here
         state, self.words = WORDS[code]
         self.name, self.meta = ElidedLabel('strong', Qt.ElideRight), tabular(ElidedLabel('meta', Qt.ElideRight))
@@ -235,8 +236,11 @@ class Library(QWidget):
 
     def _ring(self, focus=None):
         focus = self.list.hasFocus() if focus is None else focus
-        if focus and self.list.currentRow() < 0 and self.list.count():
-            self.list.setCurrentRow(max(0, self.marked()))
+        it = self.list.currentItem()
+        if focus and (it is None or it.isHidden()):  # never on a row the search has taken away
+            shown = [i for i in range(self.list.count()) if not self.list.item(i).isHidden()]
+            if shown:
+                self.list.setCurrentRow(self.marked() if self.marked() in shown else shown[0])
         for i in range(self.list.count()):
             w = self.list.itemWidget(self.list.item(i))
             if w is not None:
@@ -264,16 +268,35 @@ class Library(QWidget):
             self._fill()
 
     def _fill(self):
-        self.list.clear()
-        for r in self.rows:
-            it = QListWidgetItem()
-            it.setData(256, r['path'])  # Qt.UserRole
-            w = Row(r, 'RECORDING' if r['path'] == self.recording else r['badge'][0])
-            it.setSizeHint(QSize(0, w.sizeHint().height()))
-            self.list.addItem(it)
-            self.list.setItemWidget(it, w)
+        """Bring the list up to `rows`, building only the rows that are new or changed; the cursor stays on its
+        recording."""
+        ls = self.list
+        cursor, empty = ls.currentItem() and ls.currentItem().data(256), not ls.count()  # 256: Qt.UserRole
+        paths = {r['path'] for r in self.rows}
+        for i in reversed(range(ls.count())):
+            if ls.item(i).data(256) not in paths:
+                ls.takeItem(i)
+        for i, r in enumerate(self.rows):
+            key = r, 'RECORDING' if r['path'] == self.recording else r['badge'][0]
+            it = ls.item(i)
+            if it is None or it.data(256) != r['path']:
+                for j in range(i + 1, ls.count()):
+                    if ls.item(j).data(256) == r['path']:  # it moved up
+                        ls.takeItem(j)
+                        break
+                it = QListWidgetItem()
+                it.setData(256, r['path'])
+                ls.insertItem(i, it)
+            w = ls.itemWidget(it)
+            if w is None or w.key != key:
+                w = Row(*key)
+                it.setSizeHint(QSize(0, w.sizeHint().height()))
+                ls.setItemWidget(it, w)
+        for i, r in enumerate(self.rows):
+            if r['path'] == cursor:
+                ls.setCurrentRow(i)
         self.filter(self.search.text())
-        self.select(self.current)
+        self.select(self.current, scroll=empty)
         self._ring()
 
     def filter(self, text):
@@ -287,7 +310,7 @@ class Library(QWidget):
         self.empty.setVisible(none)
         self.list.setVisible(not none)
 
-    def select(self, path):
+    def select(self, path, scroll=True):
         """Mark `path` as the open recording (no signal)."""
         self.current = path
         self.list.clearSelection()  # an outside folder: nothing highlighted
@@ -295,7 +318,8 @@ class Library(QWidget):
             if r['path'] == path:
                 sm = self.list.selectionModel()  # item.setSelected() is a no-op under NoSelection
                 sm.select(self.list.model().index(i, 0), sm.SelectionFlag.Select)
-                self.list.scrollToItem(self.list.item(i))
+                if scroll:
+                    self.list.scrollToItem(self.list.item(i))
 
     def marked(self):
         """Row index of the open recording, or -1."""
