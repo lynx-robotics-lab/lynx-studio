@@ -1,5 +1,6 @@
 """The shared "Steps" elements (the same code as Lynx Forge's): step bar, action bar, check rows, segments, note,
 disclosure, headline, both modes; the step tiles' lines from what the screens read; the point gradient."""
+from datetime import datetime
 from types import SimpleNamespace
 
 import numpy as np
@@ -178,14 +179,42 @@ GREW = {'stalled': {}}
 
 
 def test_connect_line():
-    c = lambda v: progress.connect(v, GREW, SETTINGS, [7], NOW)
+    c = lambda v, st=SETTINGS: progress.connect(v, GREW, st, NOW)
     assert c(view('idle', None)) == ('todo', 'Sensors stopped') and c(view('failed', None)) == ('warn', 'Sensors failed')
+    cam = {'7': {'state': 'running'}}
     both = view(hesai=lidar(), livox=lidar())
-    assert c(both) == ('done', '2 of 4 sensors live')
-    assert c(view(hesai=lidar(), livox=lidar(), sbg={'connected': True}, zed={'7': {'state': 'running'}})) == ('done', '4 of 4 sensors live')
-    assert c(view(hesai=lidar(5), livox=lidar())) == ('warn', '1 of 4 sensors live')  # a silent lidar
+    assert c(both) == ('todo', '2 of 3 sensors live')  # the camera is not up yet: no tick while one is missing
+    assert c(view(hesai=lidar(), livox=lidar(), zed=cam)) == ('done', '3 of 3 sensors live')
+    assert c(view(hesai=lidar(5), livox=lidar(), zed=cam)) == ('warn', '2 of 3 sensors live')  # a silent lidar
     assert c(view(hesai=lidar(), livox=lidar(), zed={'7': {'state': 'failed'}}))[0] == 'warn'  # a camera that was asked for
-    assert c(view(hesai=lidar())) == ('todo', '1 of 4 sensors live')
+    assert c(view(hesai=lidar())) == ('todo', '1 of 3 sensors live')
+    # only what this rig selects is counted: no SBG, no camera, a Livox recorded without its IMU
+    bare = SimpleNamespace(streams=['livox_points'], cameras=[{**CAM, 'enabled': False}])
+    points_only = {'points_last_rx_ns': int(NOW * 1e9)}
+    assert c(view(livox=points_only, hesai=lidar()), bare) == ('done', '1 of 1 sensor live')
+
+
+def started(seconds):
+    return datetime.fromtimestamp(NOW - seconds).astimezone().isoformat()
+
+
+def test_connect_warns_about_a_lidar_never_heard_after_the_grace():
+    st = SimpleNamespace(streams=['hesai', 'livox_points', 'livox_imu'], cameras=[])
+    c = lambda age, **raw: progress.connect(view(started_utc=started(age), **raw), GREW, st, NOW)
+    mute = {'last_rx_ns': None, 'sync': {}}
+    assert c(2, hesai=mute, livox=lidar()) == ('todo', '1 of 2 sensors live')
+    assert c(30, hesai=mute, livox=lidar()) == ('warn', '1 of 2 sensors live')
+    assert c(30, livox=lidar())[0] == 'warn'  # rigd does not even report it
+    assert c(30, hesai=lidar(), livox={**lidar(), 'imu_last_rx_ns': None})[0] == 'warn'  # its IMU never came
+    assert c(30, hesai=lidar(), livox=lidar()) == ('done', '2 of 2 sensors live')
+
+
+def test_connect_warns_about_a_selected_sbg_that_is_not_connected():
+    st = SimpleNamespace(streams=['hesai', 'sbg'], cameras=[])
+    c = lambda age, **raw: progress.connect(view(started_utc=started(age), hesai=lidar(), **raw), GREW, st, NOW)
+    assert c(2) == ('todo', '1 of 2 sensors live')
+    assert c(30) == c(30, sbg={'connected': False}) == ('warn', '1 of 2 sensors live')
+    assert c(30, sbg={'connected': True}) == ('done', '2 of 2 sensors live')
 
 
 def test_sync_line():
@@ -195,10 +224,12 @@ def test_sync_line():
     assert progress.sync(view(hesai=lidar(sync='unsynced')), None) == ('warn', 'Not synced')
     assert progress.sync(view('idle', None), None) == ('todo', 'Waiting')
     assert progress.sync(view('idle', None), off) == ('warn', 'PTP not running')
+    old = progress.STALE_PROBE_S + 1
+    assert progress.sync(view('idle', None), off, old) == ('warn', 'Not synced')  # an old answer is not the present
 
 
 def test_calibrate_line():
-    at = lambda days: {'utc': __import__('datetime').datetime.fromtimestamp(NOW - days * 86400).astimezone().isoformat()}
+    at = lambda days: {'utc': datetime.fromtimestamp(NOW - days * 86400).astimezone().isoformat()}
     assert progress.calibrate(None, NOW) == ('todo', 'Not done')
     assert [progress.calibrate(at(d), NOW)[1] for d in (0, 1, 2)] == ['Done today', 'Done yesterday', 'Done 2\u00a0days ago']
     imported = {**at(0), 'metrics': {'file_mtime': at(3)['utc']}}

@@ -1,11 +1,16 @@
 """Devices screen: IP validation, settings round-trip, tiles with and without rigd, the configure dialog."""
 
+import time
+
 import pytest
-from PySide6.QtWidgets import QDialog, QLabel, QPushButton
+from PySide6.QtGui import QShowEvent
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPushButton
 
 from lynx_studio.devices import screen as D
 from lynx_studio.main_window import MainWindow
 from lynx_studio.settings import Settings
+
+REAL_SCAN = D.scan_cameras  # conftest stubs it for every test
 
 
 def test_ip_validation():
@@ -372,3 +377,45 @@ def test_helper_serial_pin_validates_before_running(monkeypatch):
     assert ran == [] and len(got) == 5 and not any(r['ok'] for r in got)
     helper.serial_pin('sbg', 'ttyACM1')
     assert ran == [['serial', 'pin', 'sbg', 'ttyACM1']]
+
+
+def wait_until(cond, timeout=10.0):
+    end = time.monotonic() + timeout
+    while not cond():
+        assert time.monotonic() < end
+        QApplication.processEvents()
+        time.sleep(0.02)
+
+
+def test_the_startup_scan_leaves_the_sdk_list_alone_when_a_camera_is_about_to_open(qapp, xdg, monkeypatch):
+    listed, scans = [], []
+    monkeypatch.setattr(D, 'scan_cameras', REAL_SCAN)  # with every way to the hardware stubbed below
+    monkeypatch.setattr(D.probe, 'find_python', lambda: 'py')
+    monkeypatch.setattr(D.probe, 'list_cameras', lambda py: listed.append(py) or [])
+    monkeypatch.setattr(D.usb, 'scan', lambda: D.usb.Scan([], []))
+    monkeypatch.setattr(D, 'zed_video_in_use', lambda: False)
+    cam = {'serial': 7, 'resolution': 'HD720', 'fps': 30, 'enabled': True}
+
+    def first_show(autostart, cameras, state='idle'):
+        listed.clear()
+        s = Settings()
+        s.autostart_preview, s.cameras = autostart, cameras
+        win = MainWindow(s)
+        scr = win.findChildren(D.DevicesScreen)[0]
+        monkeypatch.setattr(win.rigd, 'view', lambda: {'state': state, 'mode': None, 'raw': {}, 'message': '', 'pid': None})
+        scr.showEvent(QShowEvent())
+        wait_until(lambda: scr.scan is not None)
+        scans.append(bool(listed))
+        return win, scr
+
+    win, scr = first_show(True, [cam])  # the preview is about to open it
+    assert not listed and scr.zed_tiles.keys() == {7}  # the settings still fill the tile
+    listed.clear()
+    scr.refresh.click()  # the user's own scan is a full one
+    wait_until(lambda: not scr.scanning)
+    assert listed == ['py']
+    win.close()
+    for args in ((False, [cam]), (True, []), (True, [{**cam, 'enabled': False}]), (False, [], 'running'), (False, [], 'starting')):
+        first_show(*args)[0].close()
+    assert scans == [False, True, True, True, False, False]
+

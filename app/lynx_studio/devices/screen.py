@@ -124,15 +124,16 @@ def tile_info(sid, view, settings):
     return status, status.startswith('●'), rows
 
 
-def scan_cameras():
-    """{'sdk': pyzed found, 'cameras': SDK device list, 'usb': usb.Scan, 'error': str or None}. Slow: off the UI thread."""
+def scan_cameras(list_sdk=True):
+    """{'sdk': pyzed found, 'cameras': SDK device list, 'usb': usb.Scan, 'error': str or None}. Slow: off the UI thread.
+    `list_sdk` False leaves the SDK's device list alone."""
     out = {'sdk': False, 'cameras': [], 'usb': usb.Scan([], []), 'error': None}
     try:
         out['usb'] = usb.scan()
         py = probe.find_python()
         out['sdk'] = py is not None
         # The SDK's device list makes an open camera drop frames (2 per scan, measured): not while one streams.
-        out['cameras'] = (probe.list_cameras(py) or []) if py and not zed_video_in_use() else []
+        out['cameras'] = (probe.list_cameras(py) or []) if py and list_sdk and not zed_video_in_use() else []
     except Exception as e:  # noqa: BLE001 - shown on the tile, the rest of the app keeps working
         out['error'] = f'{type(e).__name__}: {e}'
     return out
@@ -404,7 +405,7 @@ class DevicesScreen(QWidget):
         grid.addWidget(t, 1, 0)
         self.refresh = QPushButton('Refresh cameras')
         self.refresh.setObjectName('outline')
-        self.refresh.clicked.connect(self.start_scan)
+        self.refresh.clicked.connect(lambda: self.start_scan())  # clicked(bool) must not land in list_sdk
         add = QPushButton('  Add sensor')
         add.setObjectName('primary')
         add.setEnabled(False)
@@ -425,17 +426,23 @@ class DevicesScreen(QWidget):
 
     def showEvent(self, e):
         if self.scan is None:
-            self.start_scan()
+            self.start_scan(list_sdk=not self.cameras_about_to_open())
         super().showEvent(e)
 
-    def start_scan(self):
+    def cameras_about_to_open(self):
+        """rigd runs or starts, or the autostart preview is about to open a camera: the automatic scan must not list the
+        SDK's devices beside it (an open camera drops frames). Refresh still does, under `zed_video_in_use`'s guard."""
+        return (self.rigd.view()['state'] in ('starting', 'running', 'stopping')
+                or self.settings.autostart_preview and any(c['enabled'] for c in self.settings.cameras))
+
+    def start_scan(self, list_sdk=True):
         """Look for cameras on a worker thread (the SDK's device list takes 1-2 s)."""
         if self.scanning:
             return
         self.scanning = True
         self.refresh.setEnabled(False)
         self.refresh.setText('Searching…')
-        threading.Thread(target=lambda: self.scanned.done.emit(scan_cameras()), daemon=True).start()
+        threading.Thread(target=lambda: self.scanned.done.emit(scan_cameras(list_sdk)), daemon=True).start()
 
     def on_scan(self, result):
         self.scan, self.scanning = result, False

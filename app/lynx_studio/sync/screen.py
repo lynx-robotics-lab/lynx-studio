@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QGridLayout, QLabel, QPushButton, QW
 from .. import system_checks
 from ..fonts import MONO
 from ..icons import icon
-from ..live.screen import hesai_sync, livox_sync, tint
+from ..live.screen import all_synced, hesai_sync, livox_sync, tint
 from ..replay.player import submit
 from ..system import helper
 from ..theme import T
@@ -25,6 +25,7 @@ TRACE_S = 300  # the offset trace shows the last 5 minutes
 SKEW_WINDOW_NS = 10_000_000_000
 SKEW_MAX_NS = 50_000_000  # half a frame: a farther Livox frame is not the match (an unsynced Livox stamps boot time)
 CHECK_EVERY_MS = 5000
+REPROBE_S = 10  # hidden and not synced: probe this often anyway, for the Sync step tile
 SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 
 
@@ -63,6 +64,7 @@ class History:
         self.trace = deque()  # (monotonic s, Hesai offset in µs)
         self.hes, self.liv = deque(maxlen=200), deque(maxlen=200)  # frame start times, sensor ns (~20 s)
         self.res = None  # the last probe() result
+        self.res_at = 0.0  # when it answered (monotonic s)
         self.fixing = set()  # Fix actions (helper args) running now
         self.fix_err = {}  # helper args -> why the last try failed
         self.pid = None  # the rigd run the frame times belong to
@@ -208,13 +210,17 @@ class SyncScreen(QWidget):
 
     # ---------------------------------------------------------------- system checks (worker)
     def refresh(self, force=False):
-        """Run the checks off the GUI thread (they may wait on a lidar that is off); one at a time."""
+        """Run the checks off the GUI thread (they may wait on a lidar that is off); one at a time. Hidden, only while
+        the clocks are not synced and the last answer is REPROBE_S old."""
         if self.isVisible():
             self.win.ptp.refresh_role(self.show_role)  # the role comes from the root helper (pmc needs root)
-        if self.busy or not (force or self.isVisible() or self.hist.res is None):
+        v = self.rigd.view()
+        due = (not (v['state'] == 'running' and all_synced(v['raw']))
+               and time.monotonic() - self.hist.res_at >= REPROBE_S)
+        if self.busy or not (force or self.isVisible() or self.hist.res is None or due):
             return
         self.busy = True
-        submit(self.pool, self.probed, None, system_checks.probe, self.settings, self.rigd.view()['raw'])
+        submit(self.pool, self.probed, None, system_checks.probe, self.settings, v['raw'])
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -223,6 +229,7 @@ class SyncScreen(QWidget):
     def on_probed(self, msg):
         self.busy = False
         if not isinstance(msg[1], Exception):
+            self.hist.res_at = time.monotonic()
             self.show_result(msg[1])
         if self.again:  # a Fix finished while this probe ran: its answer may predate the fix
             self.again = False

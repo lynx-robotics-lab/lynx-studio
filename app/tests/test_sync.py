@@ -241,3 +241,33 @@ def test_serial_latency_check_and_fix():
     assert sc.check_serial_latency(usb.Scan([], [port(1)]))[0].ok
     c = sc.check_serial_latency(usb.Scan([], [port(16)]))[0]
     assert not c.ok and c.text.startswith('Serial latency 16 ms on ttyUSB0') and c.fix == ('usb', 'latency', 'ttyUSB0', '1')
+
+
+def test_reprobes_while_hidden_and_not_synced_for_the_step_tile(qapp, xdg, monkeypatch):
+    calls, ptp = [], {'running': False, 'nic': 'enp5s0', 'software': False, 'role': None, 'by_app': False}
+    monkeypatch.setattr(sc, 'probe', lambda settings, raw: calls.append(1) or {'checks': [], 'ptp': dict(ptp)})
+    win, scr = build(qapp, xdg, monkeypatch)
+    win.go(0)  # the Sync screen is hidden
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    n = len(calls)
+    scr.refresh()
+    assert len(calls) == n and not scr.busy  # the answer is fresh
+    scr.hist.res_at -= S.REPROBE_S
+    ptp['running'] = True
+    scr.refresh()
+    scr.refresh()  # never two at once
+    wait_until(lambda: not scr.busy)
+    assert len(calls) == n + 1 and scr.res['ptp']['running']
+    win.refresh_steps()
+    assert win.steps.tiles[3].sub != 'PTP not running'
+    # synced: the tile reads rigd's status, so nothing is probed
+    synced = {'hesai': {'sync': {'state': 'ptp_locked'}}}
+    monkeypatch.setattr(win.rigd, 'view', lambda: {'state': 'running', 'mode': 'preview', 'raw': synced})
+    scr.hist.res_at -= S.REPROBE_S
+    scr.refresh()
+    assert not scr.busy
+    monkeypatch.undo()
+    assert scr.slow.isActive()
+    win.close()
+    assert not scr.slow.isActive()  # no probe after the window is closed
+

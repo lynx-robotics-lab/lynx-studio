@@ -39,7 +39,7 @@ def no_lidar_traffic(monkeypatch):
         monkeypatch.setenv("LYNX_RIGD_EXTRA_ARGS", "--no-hesai --no-livox --no-sbg")  # nor the SBG on this PC's USB
     monkeypatch.setattr(sc, "usb_scan", lambda: sc.usb.Scan([], []))
     from lynx_studio.devices import screen as devices_screen  # nor the ZED on this PC: no SDK probe, no USB scan
-    monkeypatch.setattr(devices_screen, "scan_cameras", lambda: {"sdk": True, "cameras": [], "usb": sc.usb.Scan([], []), "error": None})  # this PC's serial ports (an SBG) add no Sync checks
+    monkeypatch.setattr(devices_screen, "scan_cameras", lambda list_sdk=True: {"sdk": True, "cameras": [], "usb": sc.usb.Scan([], []), "error": None})  # this PC's serial ports (an SBG) add no Sync checks
     monkeypatch.setattr(sc, "RIG_NIC_FILE", "/nonexistent/rig-nic")  # this PC's installed rig-nic must not pick the NIC
     monkeypatch.delenv("LYNX_HELPER", raising=False)  # tests that want a helper set a fake one; the real one is never used
     real_ping, real_http = sc.ping, sc.http_reachable

@@ -4,37 +4,55 @@ from datetime import datetime
 from pathlib import Path
 
 from .live.rigd_client import run_cameras
-from .live.screen import all_synced, health, hesai_sync
+from .live.screen import all_synced, elapsed, health, hesai_sync
 
 WAITING = {'starting': 'Starting…', 'stopping': 'Stopping…'}
+GRACE_S = 10  # a sensor may take this long after rigd starts to send its first data
+STALE_PROBE_S = 25  # the Sync screen probes every 10 s while not synced
+LIDAR_FIELDS = {'hesai': (('hesai', 'last_rx_ns'),),  # per lidar: (stream, the status field saying it has been heard)
+                'livox': (('livox_points', 'points_last_rx_ns'), ('livox_imu', 'imu_last_rx_ns'))}
 
 
-def connect(v, grew, settings, serials, now):
-    """Sensors delivering data, of those this rig has (two lidars, the SBG, each camera the Connect screen shows)."""
+def connect(v, grew, settings, now):
+    """Sensors delivering data, of those selected for this rig (the lidar and SBG streams, the cameras that run). A lidar
+    that has sent nothing, or a missing SBG, warns once the run is older than GRACE_S."""
     raw = v['raw']
     if v['state'] != 'running':
         return ('warn', 'Sensors failed') if v['state'] == 'failed' else ('todo', WAITING.get(v['state'], 'Sensors stopped'))
-    hl, zed = health(raw, grew, now), raw.get('zed') or {}
-    live = (sum(hl[k][0] == 'ok' for k in ('hesai', 'livox')) + bool((raw.get('sbg') or {}).get('connected'))
-            + sum(z.get('state') == 'running' for z in zed.values()))
-    silent = (any(level == 'red' for level, _ in hl.values())
-              or any((zed.get(str(c['serial'])) or {}).get('state') in ('stale', 'failed', 'stopped')
-                     for c in run_cameras(settings.streams, settings.cameras)))
-    state = 'warn' if silent else 'done' if all(hl[k][0] == 'ok' for k in ('hesai', 'livox')) else 'todo'
-    return state, f'{live} of {3 + len(serials)} sensors live'
+    hl, zed, late = health(raw, grew, now), raw.get('zed') or {}, elapsed(raw, now) > GRACE_S
+    live, total, silent = 0, 0, False
+    for k, fields in LIDAR_FIELDS.items():
+        chosen = [f for stream, f in fields if stream in settings.streams]
+        if not chosen:
+            continue
+        heard = all((raw.get(k) or {}).get(f) for f in chosen)
+        dropped = hl[k][0] == 'red'
+        total, live = total + 1, live + (heard and not dropped)
+        silent |= dropped or (late and not heard)
+    if 'sbg' in settings.streams:
+        up = bool((raw.get('sbg') or {}).get('connected'))
+        total, live, silent = total + 1, live + up, silent or (late and not up)
+    for c in run_cameras(settings.streams, settings.cameras):
+        state = (zed.get(str(c['serial'])) or {}).get('state')
+        total, live = total + 1, live + (state == 'running')
+        silent |= state in ('stale', 'failed', 'stopped')
+    state = 'warn' if silent else 'done' if live == total else 'todo'
+    return state, f"{live} of {total} sensor{'' if total == 1 else 's'} live"
 
 
-def sync(v, probe):
-    """The clocks: locked (with the Hesai's offset when it was measured), PTP not running, or not synced."""
+def sync(v, probe, age=0.0):
+    """The clocks: locked (with the Hesai's offset when it was measured), PTP not running, or not synced. `age`: seconds
+    since `probe` answered; an old answer is not shown as current."""
     raw = v['raw'] if v['state'] == 'running' else {}
     if all_synced(raw):
         off = hesai_sync(raw['hesai'])[1] if raw.get('hesai') else None
         if off is None:
             return 'done', 'Clocks synced'
         return 'done', f'Hesai offset {abs(off):.{0 if abs(off) >= 10 else 1}f}\u00a0µs'
-    if probe and probe['ptp'] and not probe['ptp']['running']:
+    down = probe and probe['ptp'] and not probe['ptp']['running']
+    if down and age <= STALE_PROBE_S:
         return 'warn', 'PTP not running'
-    return ('warn', 'Not synced') if raw.get('hesai') or raw.get('livox') else ('todo', 'Waiting')
+    return ('warn', 'Not synced') if down or raw.get('hesai') or raw.get('livox') else ('todo', 'Waiting')
 
 
 def calibrate(cal, now):

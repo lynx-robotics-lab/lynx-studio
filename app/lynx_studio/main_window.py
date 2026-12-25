@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, Q
 
 from . import __version__, brand, progress, theme
 from .calib.screen import CalibScreen
-from .devices.screen import DevicesScreen, zed_serials
+from .devices.screen import DevicesScreen
 from .elements import STATES, StepBar, btn
 from .live.rigd_client import RigdClient
 from .live.screen import LiveScreen
@@ -171,10 +171,9 @@ class MainWindow(QMainWindow):
 
     def refresh_steps(self, *_):
         v, live, settings = self.rigd.view(), self.stack.widget(0), self.settings
-        serials = zed_serials(self.stack.widget(4).scan, v, settings)
-        probe = self.sync_hist.res
-        for i, (state, line) in ((4, progress.connect(v, live.grew, settings, serials, time.time())),
-                                 (3, progress.sync(v, probe)),
+        hist = self.sync_hist
+        for i, (state, line) in ((4, progress.connect(v, live.grew, settings, time.time())),
+                                 (3, progress.sync(v, hist.res, time.monotonic() - hist.res_at)),
                                  (2, progress.calibrate(self.tap.extrinsic, time.time())),
                                  (0, progress.record(v, settings.streams)),
                                  (1, progress.review(self.library, self.replay_player))):
@@ -326,6 +325,7 @@ class MainWindow(QMainWindow):
         st = getattr(self, 'calib_state', None)
         if st and st.job:  # a calibration worker must not outlive the app
             st.job.cancel()
+        self.stack.widget(3).slow.stop()  # no more probes
         self.tap.stop()
         self.rigd.close()
         self.ptp.close(keep_running=keep_bg)  # a recording left running keeps its clock
