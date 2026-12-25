@@ -186,7 +186,7 @@ def test_zed_tile_from_usb_settings_and_rigd(qapp, xdg):
     r = dict(rows)
     assert status == 'CONNECTED  ·  NOT RUNNING' and not live and notes == []
     assert r['LINK'] == 'USB 3  ·  5 GB/S' and r['CONTROLLER / LOAD'] == '0000:00:14.0  /  111 OF ~350 MB/S' and r['SHARED WITH'] == 'USB Webcam'
-    assert r['MODE'] == 'HD720 @ 30 FPS' and r['MODEL / FIRMWARE'] == '—  /  —'
+    assert r['MODE'] == 'HD720 @ 30 FPS' and r['MODEL / FIRMWARE'] == 'Unknown  /  —'
     st = {'state': 'running', 'model': 'ZED 2i', 'fw': 1523, 'fps': 29.97, 'dropped': 2, 'imu_hz': 400.2,
           'temperature_c': {'imu': 36.4}, 'exposure_us': 8000, 'gain': 74, 'error': None, 'last_exit': None}
     status, live, rows, _ = D.zed_tile_info(32957407, scan, view('running', 'preview', {'zed': {'32957407': st}}, pid=7), s)
@@ -419,3 +419,25 @@ def test_the_startup_scan_leaves_the_sdk_list_alone_when_a_camera_is_about_to_op
         first_show(*args)[0].close()
     assert scans == [False, True, True, True, False, False]
 
+
+
+def test_a_skipped_camera_list_is_read_on_a_later_visit_once_the_cameras_are_free(qapp, xdg, monkeypatch):
+    scans, state = [], {'state': 'running', 'mode': 'preview', 'raw': {}, 'message': '', 'pid': None}
+    monkeypatch.setattr(D, 'scan_cameras', lambda list_sdk=True: scans.append(list_sdk) or {
+        'sdk': True, 'cameras': [], 'usb': D.usb.Scan([], []), 'error': None, 'skipped': not list_sdk})
+    s = Settings()
+    s.cameras = [{'serial': 7, 'resolution': 'HD720', 'fps': 30, 'enabled': True}]
+    s.streams = ['hesai', *D.zed_streams(7)]
+    win = MainWindow(s)
+    scr = win.stack.widget(4)
+    monkeypatch.setattr(win.rigd, 'view', lambda: state)
+    for _ in range(2):  # first show, and a visit while the preview still has the camera
+        scr.showEvent(QShowEvent())
+        wait_until(lambda: not scr.scanning and scr.scan is not None)
+    assert scans == [False]
+    state['state'] = 'idle'
+    for _ in range(2):
+        scr.showEvent(QShowEvent())
+        wait_until(lambda: not scr.scanning)
+    assert scans == [False, True]
+    win.close()

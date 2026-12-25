@@ -172,7 +172,8 @@ class MainWindow(QMainWindow):
     def refresh_steps(self, *_):
         v, live, settings = self.rigd.view(), self.stack.widget(0), self.settings
         hist = self.sync_hist
-        for i, (state, line) in ((4, progress.connect(v, live.grew, settings, time.time())),
+        for i, (state, line) in ((4, progress.connect(v, live.grew, settings, time.time(),
+                                                 progress.sbg_seen(self, v))),
                                  (3, progress.sync(v, hist.res, time.monotonic() - hist.res_at)),
                                  (2, progress.calibrate(self.tap.extrinsic, time.time())),
                                  (0, progress.record(v, settings.streams)),

@@ -209,12 +209,34 @@ def test_connect_warns_about_a_lidar_never_heard_after_the_grace():
     assert c(30, hesai=lidar(), livox=lidar()) == ('done', '2 of 2 sensors live')
 
 
-def test_connect_warns_about_a_selected_sbg_that_is_not_connected():
+def test_connect_warns_about_a_selected_sbg_that_is_not_connected(monkeypatch):
+    monkeypatch.setattr(progress, 'sbg_detected', lambda raw: True)  # its serial port is there
     st = SimpleNamespace(streams=['hesai', 'sbg'], cameras=[])
     c = lambda age, **raw: progress.connect(view(started_utc=started(age), hesai=lidar(), **raw), GREW, st, NOW)
     assert c(2) == ('todo', '1 of 2 sensors live')
     assert c(30) == c(30, sbg={'connected': False}) == ('warn', '1 of 2 sensors live')
     assert c(30, sbg={'connected': True}) == ('done', '2 of 2 sensors live')
+
+
+def test_connect_leaves_out_an_sbg_this_rig_does_not_have(monkeypatch, tmp_path):
+    from lynx_studio.live import rigd_client
+    monkeypatch.setattr(rigd_client, 'USB_SERIAL', str(tmp_path))  # no serial port
+    st = SimpleNamespace(streams=['hesai', 'sbg'], cameras=[])
+    run = view(started_utc=started(30), hesai=lidar(), sbg={'connected': False})
+    assert progress.connect(run, GREW, st, NOW) == ('done', '1 of 1 sensor live')  # no port: no warning, not counted
+    (tmp_path / 'ttyUSB0').touch()
+    assert progress.connect(run, GREW, st, NOW) == ('warn', '1 of 2 sensors live')
+    (tmp_path / 'ttyUSB0').unlink()
+    # read once in this run, then gone with its port: it warns until rigd starts again
+    win = SimpleNamespace()
+    up = {**view(started_utc=started(3), hesai=lidar(), sbg={'connected': True}), 'pid': 5}
+    lost = {**view(started_utc=started(3), hesai=lidar(), sbg={'connected': False}), 'pid': 5}
+    assert progress.sbg_seen(win, up) and progress.sbg_seen(win, lost)
+    assert progress.connect(lost, GREW, st, NOW, True) == ('warn', '1 of 2 sensors live')
+    assert not progress.sbg_seen(win, {**lost, 'pid': 6})
+    # nothing to count: no "0 of 0" with a tick
+    bare = SimpleNamespace(streams=['sbg'], cameras=[])
+    assert progress.connect(run, GREW, bare, NOW) == ('todo', 'No sensors selected')
 
 
 def test_sync_line():

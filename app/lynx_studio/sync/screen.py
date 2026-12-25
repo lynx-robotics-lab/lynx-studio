@@ -3,12 +3,13 @@
 Numbers come from rigd's status (Hesai offset, sync states, `rcvbuf_actual`) or from frames the live tap already
 delivers (frame skew); there is no second tap. The checks run in a worker with short timeouts (the lidars may be off).
 """
+import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
 
 import numpy as np
-from PySide6.QtCore import QRectF, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QGridLayout, QLabel, QPushButton, QWidget
 
@@ -57,10 +58,24 @@ def subtitle(ptp):
     return f"PTP GRANDMASTER   ·   THIS PC   ·   UTC   ·   ptp4l ON {ptp['nic']}" + (', SOFTWARE TIMESTAMPS' if ptp['software'] else '')
 
 
+class Relay(QObject):
+    """Carries probe answers to the GUI thread; kept in History, so it outlives any screen."""
+    done = Signal(object)  # (the asking screen's token, probe result or exception)
+
+
+class Threads:
+    """`submit`'s pool: daemon threads, so closing or rebuilding the window never waits for a probe in flight."""
+
+    @staticmethod
+    def start(job):
+        threading.Thread(target=job, daemon=True).start()
+
+
 class History:
     """Kept on the window, so a theme rebuild keeps the trace and the skew window."""
 
     def __init__(self):
+        self.relay = Relay()
         self.trace = deque()  # (monotonic s, Hesai offset in µs)
         self.hes, self.liv = deque(maxlen=200), deque(maxlen=200)  # frame start times, sensor ns (~20 s)
         self.res = None  # the last probe() result
@@ -102,17 +117,15 @@ class OffsetTrace(QWidget):
 
 
 class SyncScreen(QWidget):
-    probed = Signal(object)  # (tag, probe result or exception), queued from the worker to the GUI thread
-
     def __init__(self, win):
         super().__init__()
         self.win, self.rigd, self.tap, self.settings = win, win.rigd, win.tap, win.settings
         if not hasattr(win, 'sync_hist'):
             win.sync_hist = History()
         self.hist = win.sync_hist
-        self.pool, self.busy, self.again = QThreadPool(self), False, False
-        self.pool.setMaxThreadCount(1)
-        self.probed.connect(self.on_probed)
+        self.busy, self.again, self.token = False, False, object()
+        self.hist.token = self.token  # the newest screen's: an older one, not yet deleted, takes no more answers
+        self.hist.relay.done.connect(self.on_probed)  # Qt drops the connection with the screen
 
         # the state leads (in its status colour); the clock is the reference under it
         self.clock, self.sub, self.sub_detail = L('—', 'numL', color=T['fg2']), L('', 'stateL', wrap=True), L('', 'meta')
@@ -211,22 +224,27 @@ class SyncScreen(QWidget):
     # ---------------------------------------------------------------- system checks (worker)
     def refresh(self, force=False):
         """Run the checks off the GUI thread (they may wait on a lidar that is off); one at a time. Hidden, only while
-        the clocks are not synced and the last answer is REPROBE_S old."""
+        the clocks are not synced and the last answer is REPROBE_S old, and never beside a recording (the probe asks the
+        Hesai over HTTP)."""
         if self.isVisible():
             self.win.ptp.refresh_role(self.show_role)  # the role comes from the root helper (pmc needs root)
         v = self.rigd.view()
+        if not self.isVisible() and (v['mode'] == 'record' or (self.rigd.pending or ('',))[0] == 'record'):
+            return
         due = (not (v['state'] == 'running' and all_synced(v['raw']))
                and time.monotonic() - self.hist.res_at >= REPROBE_S)
         if self.busy or not (force or self.isVisible() or self.hist.res is None or due):
             return
         self.busy = True
-        submit(self.pool, self.probed, None, system_checks.probe, self.settings, v['raw'])
+        submit(Threads, self.hist.relay.done, self.token, system_checks.probe, self.settings, v['raw'])
 
     def showEvent(self, e):
         super().showEvent(e)
         self.refresh()
 
     def on_probed(self, msg):
+        if msg[0] is not self.token or self.token is not self.hist.token:  # for, or in, a screen that is gone
+            return
         self.busy = False
         if not isinstance(msg[1], Exception):
             self.hist.res_at = time.monotonic()

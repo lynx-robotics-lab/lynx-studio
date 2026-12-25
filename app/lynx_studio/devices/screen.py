@@ -17,6 +17,7 @@ import threading
 from PySide6.QtCore import QObject, QProcess, Qt, Signal
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QLineEdit, QMessageBox, QPushButton, QScrollArea, QWidget
 
+from ..live.rigd_client import run_cameras
 from ..settings import app_dir, zed_streams
 from ..system import helper, usb
 from ..theme import T
@@ -126,14 +127,15 @@ def tile_info(sid, view, settings):
 
 def scan_cameras(list_sdk=True):
     """{'sdk': pyzed found, 'cameras': SDK device list, 'usb': usb.Scan, 'error': str or None}. Slow: off the UI thread.
-    `list_sdk` False leaves the SDK's device list alone."""
-    out = {'sdk': False, 'cameras': [], 'usb': usb.Scan([], []), 'error': None}
+    `list_sdk` False leaves the SDK's device list alone; 'skipped' says the list was left out."""
+    out = {'sdk': False, 'cameras': [], 'usb': usb.Scan([], []), 'error': None, 'skipped': False}
     try:
         out['usb'] = usb.scan()
         py = probe.find_python()
         out['sdk'] = py is not None
         # The SDK's device list makes an open camera drop frames (2 per scan, measured): not while one streams.
-        out['cameras'] = (probe.list_cameras(py) or []) if py and list_sdk and not zed_video_in_use() else []
+        out['skipped'] = bool(py) and (not list_sdk or zed_video_in_use())
+        out['cameras'] = (probe.list_cameras(py) or []) if py and not out['skipped'] else []
     except Exception as e:  # noqa: BLE001 - shown on the tile, the rest of the app keeps working
         out['error'] = f'{type(e).__name__}: {e}'
     return out
@@ -182,7 +184,7 @@ def zed_tile_info(serial, scan, view, settings):
         status = 'SEARCHING…' if not scan else 'NOT CONNECTED'
     speed = max((d.speed or 0 for d in unit), default=0) if unit else st.get('link_mbps') if st else None
     link = '—' if not speed else f'USB 3  ·  {speed / 1000:g} GB/S' if speed >= usb.USB3_SPEED else f'USB 2  ·  {speed:g} MB/S'
-    model = (st or {}).get('model') or (sdk or {}).get('model', '').replace('MODEL.', '').replace('ZED2i', 'ZED 2i') or '—'
+    model = (st or {}).get('model') or (sdk or {}).get('model', '').replace('MODEL.', '').replace('ZED2i', 'ZED 2i') or 'Unknown'
     rows = [('MODEL / FIRMWARE', f"{model}  /  {dash((st or {}).get('fw'))}"), ('LINK', link)]
     if unit:
         ctrl = unit[0].controller
@@ -427,6 +429,8 @@ class DevicesScreen(QWidget):
     def showEvent(self, e):
         if self.scan is None:
             self.start_scan(list_sdk=not self.cameras_about_to_open())
+        elif self.scan.get('skipped') and not self.cameras_in_use():
+            self.start_scan()  # the list left out earlier can be read now
         super().showEvent(e)
 
     def cameras_about_to_open(self):
@@ -434,6 +438,11 @@ class DevicesScreen(QWidget):
         SDK's devices beside it (an open camera drops frames). Refresh still does, under `zed_video_in_use`'s guard."""
         return (self.rigd.view()['state'] in ('starting', 'running', 'stopping')
                 or self.settings.autostart_preview and any(c['enabled'] for c in self.settings.cameras))
+
+    def cameras_in_use(self):
+        """A preview or recording that runs cameras is up (or coming up, or going)."""
+        return (self.rigd.view()['state'] in ('starting', 'running', 'stopping')
+                and bool(run_cameras(self.settings.streams, self.settings.cameras)))
 
     def start_scan(self, list_sdk=True):
         """Look for cameras on a worker thread (the SDK's device list takes 1-2 s)."""

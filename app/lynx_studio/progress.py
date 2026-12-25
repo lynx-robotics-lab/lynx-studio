@@ -3,7 +3,7 @@ read (rigd's status, the Sync tab's last PTP probe, the calibration in use, the 
 from datetime import datetime
 from pathlib import Path
 
-from .live.rigd_client import run_cameras
+from .live.rigd_client import run_cameras, sbg_detected
 from .live.screen import all_synced, elapsed, health, hesai_sync
 
 WAITING = {'starting': 'Starting…', 'stopping': 'Stopping…'}
@@ -13,9 +13,17 @@ LIDAR_FIELDS = {'hesai': (('hesai', 'last_rx_ns'),),  # per lidar: (stream, the 
                 'livox': (('livox_points', 'points_last_rx_ns'), ('livox_imu', 'imu_last_rx_ns'))}
 
 
-def connect(v, grew, settings, now):
+def sbg_seen(win, v):
+    """True once rigd has read the SBG in the run `v` belongs to (kept on the window, so a theme rebuild keeps it)."""
+    if v['state'] == 'running' and (v['raw'].get('sbg') or {}).get('connected'):
+        win.sbg_run = v.get('pid')
+    return hasattr(win, 'sbg_run') and win.sbg_run == v.get('pid')
+
+
+def connect(v, grew, settings, now, seen_sbg=False):
     """Sensors delivering data, of those selected for this rig (the lidar and SBG streams, the cameras that run). A lidar
-    that has sent nothing, or a missing SBG, warns once the run is older than GRACE_S."""
+    that has sent nothing warns once the run is older than GRACE_S. The SBG (selected by default) counts only with a serial
+    port it could be on, or once read in this run (`seen_sbg`): it warns when silent after the grace, or lost."""
     raw = v['raw']
     if v['state'] != 'running':
         return ('warn', 'Sensors failed') if v['state'] == 'failed' else ('todo', WAITING.get(v['state'], 'Sensors stopped'))
@@ -29,13 +37,15 @@ def connect(v, grew, settings, now):
         dropped = hl[k][0] == 'red'
         total, live = total + 1, live + (heard and not dropped)
         silent |= dropped or (late and not heard)
-    if 'sbg' in settings.streams:
+    if 'sbg' in settings.streams and (seen_sbg or sbg_detected(raw)):
         up = bool((raw.get('sbg') or {}).get('connected'))
-        total, live, silent = total + 1, live + up, silent or (late and not up)
+        total, live, silent = total + 1, live + up, silent or (not up and (late or seen_sbg))
     for c in run_cameras(settings.streams, settings.cameras):
         state = (zed.get(str(c['serial'])) or {}).get('state')
         total, live = total + 1, live + (state == 'running')
         silent |= state in ('stale', 'failed', 'stopped')
+    if not total:
+        return 'todo', 'No sensors selected'
     state = 'warn' if silent else 'done' if live == total else 'todo'
     return state, f"{live} of {total} sensor{'' if total == 1 else 's'} live"
 

@@ -271,3 +271,60 @@ def test_reprobes_while_hidden_and_not_synced_for_the_step_tile(qapp, xdg, monke
     win.close()
     assert not scr.slow.isActive()  # no probe after the window is closed
 
+
+
+def test_no_hidden_probe_beside_a_recording(qapp, xdg, monkeypatch):
+    calls = []
+    monkeypatch.setattr(sc, 'probe', lambda settings, raw: calls.append(1) or {'checks': [], 'ptp': None})
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    win.go(0)
+    n = len(calls)
+    scr.hist.res_at -= S.REPROBE_S
+    for state in ('starting', 'running', 'stopping'):
+        monkeypatch.setattr(win.rigd, 'view', lambda: {'state': state, 'mode': 'record', 'raw': {}, 'pid': 1})
+        scr.refresh()
+    monkeypatch.setattr(win.rigd, 'view', lambda: {'state': 'stopping', 'mode': 'preview', 'raw': {}, 'pid': 1})
+    win.rigd.pending = ('record', 'x')  # the preview making way for a recording
+    scr.refresh()
+    assert len(calls) == n and not scr.busy
+    win.rigd.pending = None
+    scr.refresh()
+    wait_until(lambda: not scr.busy)
+    assert len(calls) == n + 1
+    monkeypatch.undo()
+    win.close()
+
+
+def test_a_probe_in_flight_blocks_neither_rebuild_nor_close(qapp, xdg, monkeypatch):
+    import sys
+    release, errors, calls = threading.Event(), [], []
+    monkeypatch.setattr(sys, 'excepthook', lambda *a: errors.append(a))
+
+    def probe(settings, raw):
+        calls.append(1)
+        if len(calls) > 1:
+            return {'checks': [], 'ptp': None, 'n': len(calls)}
+        release.wait(20)
+        return {'checks': [], 'ptp': None, 'n': 'late'}
+    monkeypatch.setattr(sc, 'probe', probe)
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: calls)
+    t = time.monotonic()
+    win.build('White')
+    scr = win.stack.widget(3)
+    wait_until(lambda: scr.res is not None)
+    release.set()
+    end = time.monotonic() + 0.3
+    while time.monotonic() < end:
+        QApplication.processEvents()
+    assert scr.res['n'] != 'late' and not errors and time.monotonic() - t < 5
+    release.clear()
+    calls.clear()
+    scr.hist.res = None
+    scr.refresh(force=True)
+    wait_until(lambda: calls)
+    t = time.monotonic()
+    win.close()
+    assert time.monotonic() - t < 3
+    release.set()
