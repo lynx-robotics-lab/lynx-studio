@@ -104,29 +104,43 @@ def ref_time(raw, now):
     return t if 0 <= now - t < STALE_STATUS_S else now
 
 
-def health(raw, grew, now):
-    """{'hesai'|'livox': (level, text)} with level 'off' (not running), 'ok', 'wait' or 'red'.
+# (stream, its sensor, the status field saying when it was last heard, what its sensor's line calls it)
+LIDAR_STREAMS = (('hesai', 'hesai', 'last_rx_ns', ''), ('livox_points', 'livox', 'points_last_rx_ns', 'Points'),
+                 ('livox_imu', 'livox', 'imu_last_rx_ns', 'IMU'))
+STALLED = 'Stalled: writing is blocked'
 
-    A dropout is no data for more than DROPOUT_S, measured to `ref_time`. Livox checks points and IMU separately.
-    """
-    ref = ref_time(raw, now)
-    out = {}
-    for k, streams in (('hesai', (('', 'last_rx_ns'),)), ('livox', (('POINTS ', 'points_last_rx_ns'), ('IMU ', 'imu_last_rx_ns')))):
-        s = raw.get(k)
+
+def stream_health(raw, grew, now):
+    """{stream: (level, words, seconds without data)} of the lidar streams; level 'off' (not running), 'ok', 'wait' or
+    'red'. A dropout is no data for more than DROPOUT_S, measured to `ref_time`."""
+    ref, out = ref_time(raw, now), {}
+    for stream, sensor, field, _ in LIDAR_STREAMS:
+        s = raw.get(sensor)
+        gap = ref - s[field] / 1e9 if s and s.get(field) else None
         if not s:
-            out[k] = ('off', '—')
-            continue
-        gaps = [(name, ref - s[f] / 1e9 if s.get(f) else None) for name, f in streams]
-        worst = max((g for _, g in gaps if g is not None), default=None)
-        if worst is not None and worst > DROPOUT_S:
-            name = next(n for n, g in gaps if g == worst)
-            out[k] = ('red', f'{name}NO DATA FOR {worst:.0f} S')
-        elif grew['stalled'].get(k):
-            out[k] = ('red', 'STALLED · WRITER BLOCKED')
-        elif any(g is None for _, g in gaps):
-            out[k] = ('wait', 'WAITING FOR DATA')
+            out[stream] = ('off', 'Not running', None)
+        elif gap is not None and gap > DROPOUT_S:
+            out[stream] = ('red', f'No data for {gap:.0f} s', gap)
+        elif grew['stalled'].get(sensor):
+            out[stream] = ('red', STALLED, None)
         else:
-            out[k] = ('ok', '● LIVE')
+            out[stream] = ('wait', 'Waiting for data', None) if gap is None else ('ok', 'Live', gap)
+    return out
+
+
+def health(raw, grew, now):
+    """{'hesai'|'livox': (level, words)}: each lidar's worst stream (`stream_health`), so Livox points and IMU are checked
+    separately; a silent one of the two is named."""
+    streams, out = stream_health(raw, grew, now), {}
+    for sensor in ('hesai', 'livox'):
+        mine = [(*streams[name], who) for name, k, _, who in LIDAR_STREAMS if k == sensor]
+        silent = [x for x in mine if x[0] == 'red' and x[2] is not None]
+        if silent:
+            _, text, _, who = max(silent, key=lambda x: x[2])
+            out[sensor] = ('red', f'{who}: {text[0].lower()}{text[1:]}' if who else text)
+            continue
+        worst = min(mine, key=lambda x: ('off', 'red', 'wait', 'ok').index(x[0]))
+        out[sensor] = worst[:2]
     return out
 
 
@@ -146,29 +160,13 @@ def livox_sync(s):
     return {'ptp_synced': 'SYNCED', 'ptp_locked': 'SYNCED', 'unsynced': 'UNSYNCED'}.get(st, 'UNKNOWN'), st in ('ptp_synced', 'ptp_locked')
 
 
-def stream_state(raw, grew, key, field, now):
-    """(state, words) of one lidar stream (`field`: its last-received time in rigd's status) by `health`'s rules, so a row
-    never passes because the sensor's other stream is fine."""
-    s = raw.get(key)
-    if not s:
-        return 'off', 'Not running'
-    gap = ref_time(raw, now) - s[field] / 1e9 if s.get(field) else None
-    if gap is not None and gap > DROPOUT_S:
-        return 'bad', f'No data for {gap:.0f} s'
-    if grew['stalled'].get(key):
-        return 'bad', 'Writing is stuck'
-    return ('warn', 'Waiting') if gap is None else ('ok', '')
-
-
 def words(text):
-    """`health`'s text in sentence case."""
-    for a, b in (('● LIVE', 'Live'), ('POINTS NO DATA FOR', 'Points: no data for'), ('IMU NO DATA FOR', 'IMU: no data for'),
-                 ('NO DATA FOR', 'No data for'), ('STALLED · WRITER BLOCKED', 'Stalled: writing is blocked'),
-                 ('WAITING FOR DATA', 'Waiting for data'), ('PTP LOCKED', 'PTP locked'), ('SYNC UNKNOWN', 'Unknown'),
+    """A sync state's text in sentence case."""
+    for a, b in (('PTP LOCKED', 'PTP locked'), ('SYNC UNKNOWN', 'Unknown'),
                  ('UNSYNCED', 'Not synced'), ('SYNCED', 'Synced'), ('UNKNOWN', 'Unknown')):
         if text.startswith(a):
-            return b + text[len(a):].replace(' S', ' s')
-    return 'Unknown' if text == '—' else text
+            return b
+    return text
 
 
 def can_record(v):
@@ -734,7 +732,7 @@ class LiveScreen(QWidget):
         self.l_addr.setText(f'{self.settings.livox_ip}, points and IMU')
         for k, tag in (('hesai', self.h_tag), ('livox', self.l_tag)):
             lvl, text = self.hl[k]
-            tag.setText(words(text) if run else 'Not running')
+            tag.setText(text if run else 'Not running')
             tint(tag, {'red': 'rec', 'ok': 'ok', 'wait': 'warn'}.get(lvl) if run else None)
         pps = self.grew['pps']
         self.h_pps.setText(f"{pps['hesai']:.0f}" if run and 'hesai' in pps else 'Unknown')
@@ -758,14 +756,13 @@ class LiveScreen(QWidget):
         rate = lambda v: 'Unknown' if v is None else f'{v:.0f}\u00a0Hz'
         pts = lambda key: self.quality.rows[key, 'rate'][1].pts
         streams = self.settings.streams
-        for key, name, who, stream, sensor, field, hz_key in (
-                ('hesai', 'Hesai', 'the Hesai', 'hesai', 'hesai', 'last_rx_ns', 'hes'),
-                ('livox_points', 'Livox', 'the Livox', 'livox_points', 'livox', 'points_last_rx_ns', 'liv'),
-                ('livox_imu', 'Motion', 'the Livox motion sensor', 'livox_imu', 'livox', 'imu_last_rx_ns', 'imu')):
-            if stream not in streams:
+        for key, name, who, hz_key in (('hesai', 'Hesai', 'the Hesai', 'hes'), ('livox_points', 'Livox', 'the Livox', 'liv'),
+                                       ('livox_imu', 'Motion', 'the Livox motion sensor', 'imu')):
+            if key not in streams:
                 continue
-            state, text = stream_state(raw, self.grew, sensor, field, now)
-            rows.append((key, state, name, text or rate(hz.get(hz_key)), pts(key)))
+            level, text, _ = stream_health(raw, self.grew, now)[key]
+            state = {'ok': 'ok', 'red': 'bad', 'off': 'off'}.get(level, 'warn')
+            rows.append((key, state, name, rate(hz.get(hz_key)) if level == 'ok' else text, pts(key)))
             names[key] = who
         sbg = raw.get('sbg') or {}
         if 'sbg' in streams and (sbg_detected(raw) or sbg):
@@ -818,7 +815,7 @@ class LiveScreen(QWidget):
         if state != 'running':
             return 'off', 'Saving the recording…' if rec else 'Stopping sensors…'
         lidar = {'hesai', 'livox_points', 'livox_imu'}
-        silent = [k for k, st, _, text, _ in rows if st == 'bad' and k != 'lost' and text != 'Writing is stuck']
+        silent = [k for k, st, _, text, _ in rows if st == 'bad' and k != 'lost' and text != STALLED]
         if silent:
             if {'hesai', 'livox_points'} <= set(silent):
                 return 'bad', 'No data from the lidars'
@@ -960,7 +957,7 @@ class LiveScreen(QWidget):
         reds = [(k, t) for k, (lvl, t) in self.hl.items() if lvl == 'red']
         no_corr = raw.get('hesai') and self.last and self.last['no_correction'] and self.tap.source != 2
         if reds:
-            view.set_tag(', '.join(k.capitalize() for k, _ in reds), words(reds[0][1]), 'rec')
+            view.set_tag(', '.join(k.capitalize() for k, _ in reds), reds[0][1], 'rec')
         elif no_corr:
             view.set_tag('Hesai', 'No correction file for the Hesai', 'warn')
         elif self.layers_uncal and self.tap.source != HESAI:

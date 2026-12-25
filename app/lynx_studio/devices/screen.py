@@ -247,8 +247,8 @@ def lidar_status(sid, view, settings, health, late):
         return 'Not connected', 'warn' if late else 'off', ''
     level, text = health[sid]
     if level == 'red':
-        return 'No data', 'warn', ('Stalled: the disk writer is blocked' if text.startswith('STALLED')
-                                   else text.capitalize().replace('Imu no data', 'No motion data').replace(' s', '\u00a0s'))
+        return 'No data', 'warn', ('Stalled: the disk writer is blocked' if text.startswith('Stalled')
+                                   else text.replace('IMU: no data', 'No motion data').replace(' s', '\u00a0s'))
     if chosen and all(st.get(f) for f in chosen):
         return 'Live', 'ok', ''
     if st.get('connected'):

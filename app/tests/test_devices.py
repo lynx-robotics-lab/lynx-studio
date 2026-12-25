@@ -541,5 +541,5 @@ def test_nothing_restarts_the_sensors_while_a_recording_waits_to_start(qapp, xdg
 
 def test_a_silent_motion_sensor_is_named_in_plain_words(qapp):
     st = D.lidar_status('livox', view('running', 'preview', {'livox': {'connected': True}}), Settings(),
-                        {'livox': ('red', 'IMU NO DATA FOR 3 S')}, False)
+                        {'livox': ('red', 'IMU: no data for 3 s')}, False)
     assert st[2] == 'No motion data for 3\u00a0s'

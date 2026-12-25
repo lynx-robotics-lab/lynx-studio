@@ -157,7 +157,7 @@ def test_live_dropout_shown(qapp, win, replay):
     scr = live(win)
     wait_until(qapp, lambda: win.rigd.view()['state'] == 'running')
     wait_until(qapp, lambda: scr.hl['hesai'][0] == 'red', 20)
-    assert 'NO DATA FOR' in scr.hl['hesai'][1] and scr.h_tag.text().startswith('No data for')
+    assert 'No data for' in scr.hl['hesai'][1] and scr.h_tag.text().startswith('No data for')
     assert scr.view.tag[2] == 'rec' and 'dropout' in win.status.text()
     qapp.processEvents()
     assert scr.grab().width() > 0  # and the UI still paints
@@ -241,20 +241,20 @@ def test_health_and_growth():
                      'packets': 100, 'stalled_ns': 0, 'lost': 0, 'loss_exact': False, **k}
     raw = {'t': t, 'pid': 1, 'hesai': s(), 'livox': s(), 'tap_dropped': 0}
     none = S.growth(raw, None)
-    assert S.health(raw, none, t + 0.5) == {'hesai': ('ok', '● LIVE'), 'livox': ('ok', '● LIVE')}
+    assert S.health(raw, none, t + 0.5) == {'hesai': ('ok', 'Live'), 'livox': ('ok', 'Live')}
     old = dict(raw['hesai'], last_rx_ns=int((t - 3) * 1e9))
     h = S.health({**raw, 'hesai': old}, none, t)
-    assert h['hesai'] == ('red', 'NO DATA FOR 3 S') and h['livox'][0] == 'ok'
+    assert h['hesai'] == ('red', 'No data for 3 s') and h['livox'][0] == 'ok'
     imu = S.health({**raw, 'livox': s(imu_last_rx_ns=int((t - 3) * 1e9))}, none, t)['livox']
-    assert imu[0] == 'red' and imu[1].startswith('IMU NO DATA')  # an IMU-only outage names the stream
+    assert imu[0] == 'red' and imu[1] == 'IMU: no data for 3 s'  # an IMU-only outage names the stream
     # a status that has itself stopped updating is measured against the wall clock
     assert S.health(raw, none, t + 10)['hesai'][0] == 'red'
     assert S.health({**raw, 'livox': s(last_rx_ns=0, points_last_rx_ns=0, imu_last_rx_ns=0)}, none, t)['livox'][0] == 'wait'
-    assert S.health({'t': t, 'hesai': None, 'livox': s()}, none, t)['hesai'] == ('off', '—')
+    assert S.health({'t': t, 'hesai': None, 'livox': s()}, none, t)['hesai'] == ('off', 'Not running')
     nxt = {**raw, 't': t + 1, 'hesai': s(packets=3700, stalled_ns=5), 'tap_dropped': 4}
     g = S.growth(nxt, raw)
     assert g['tap'] and g['stalled']['hesai'] and not g['stalled']['livox'] and g['pps']['hesai'] == 3600
-    assert S.health(nxt, g, t + 1)['hesai'][1].startswith('STALLED')
+    assert S.health(nxt, g, t + 1)['hesai'][1] == S.STALLED
     assert not S.growth({**nxt, 'pid': 2}, raw)['tap']  # a new rigd run is not "growth"
 
 
