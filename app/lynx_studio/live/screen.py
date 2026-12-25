@@ -261,7 +261,7 @@ def trouble(msg):
     if base in TROUBLE:
         return TROUBLE[base]
     if base.startswith(('rigd failed', 'cannot start rigd')):
-        return 'Recorder failed to start', 'The Sync tab checks the network and sensors; the log has the details.'
+        return 'Recorder failed to start', 'The Sync step checks the network and sensors; the log has the details.'
     if base.startswith('rigd is slow to stop'):
         return 'Recorder is slow to stop', 'It is still writing; wait before unplugging anything.'
     return msg[:1].upper() + msg[1:], ''
@@ -860,7 +860,7 @@ class LiveScreen(QWidget):
         state, mode = v['state'], v['mode']
         rec, run, busy = mode == 'record', state == 'running', state in ('starting', 'stopping')
         lidar = {'hesai', 'livox_points', 'livox_imu'} & set(self.settings.streams)
-        unsynced = bool(lidar) and run and not all_synced(raw)
+        unsynced = bool(lidar) and run and (not all_synced(raw) or self.win.ptp_down())
 
         sub = ''
         if rec:
@@ -924,13 +924,14 @@ class LiveScreen(QWidget):
             text, col = 'Starting sensors…' if state == 'starting' else 'Stopping…', 'off'
         elif v['mode'] == 'record':
             text, col = (f'Recording {hms(elapsed(raw))}' + (', data dropout' if red else '')
-                         + ('' if all_synced(raw) else ', unsynced'), 'rec')
+                         + ('' if all_synced(raw) and not self.win.ptp_down() else ', unsynced'), 'rec')
         else:
             n = (sum(1 for lvl, _ in self.hl.values() if lvl != 'off') + bool((raw.get('sbg') or {}).get('connected'))
                  + sum(1 for z in (raw.get('zed') or {}).values() if z.get('state') == 'running'))
-            synced = all_synced(raw)
+            down = self.win.ptp_down()  # locked lidars drift apart without it: that wins
+            synced = all_synced(raw) and not down
             live = f"{n} sensor{'' if n == 1 else 's'} live"
-            text = 'Preview, data dropout' if red else f'{live}, PTP locked, ready to record' if synced else f'{live}, not synced'
+            text = 'Preview, data dropout' if red else f'{live}, PTP locked, ready to record' if synced else f'{live}, {"PTP not running" if down else "not synced"}'
             col = 'bad' if red else 'ok' if synced else 'warn'
         hz = self.last['hz'] if self.last and state == 'running' else {}
         if hz:

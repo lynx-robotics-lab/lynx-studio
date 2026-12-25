@@ -646,3 +646,18 @@ def test_view_menu_switches_viewers_and_lidars(qapp, win):
     assert scr.pages.currentIndex() == 2 and scr.card.parent() is scr.top_row and scr.card.compact and scr.colour_b.isHidden()
     pick('Lidar and cameras')
     assert scr.pages.currentIndex() == 0 and scr.card.parent() is scr.view and not scr.colour_b.isHidden()
+
+
+def test_a_stopped_shared_clock_is_not_ready_to_record(qapp, xdg):
+    w = MainWindow(Settings())
+    live, t = w.stack.widget(0), int(time.time() * 1e9)
+    lidar = {'sync': {'state': 'ptp_locked'}, 'last_rx_ns': t, 'points_last_rx_ns': t, 'imu_last_rx_ns': t, 'lost': 0, 'connected': True}
+    v = {**w.rigd.view(), 'state': 'running', 'mode': 'preview', 'pid': 1, 'raw': {'t': time.time(), 'hesai': lidar, 'livox': lidar}}
+    w.sync_hist.local = (time.monotonic(), True)
+    live.on_view(v)
+    assert 'ready to record' in w.status.text() and live.bar.sync_line.isHidden()
+    w.sync_hist.local = (time.monotonic(), False)
+    live.on_view(v)
+    assert 'ready to record' not in w.status.text() and 'PTP not running' in w.status.text()
+    assert not live.bar.sync_line.isHidden()
+    w.close()

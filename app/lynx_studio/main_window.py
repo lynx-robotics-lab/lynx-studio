@@ -174,11 +174,17 @@ class MainWindow(QMainWindow):
         hist = self.sync_hist
         for i, (state, line) in ((4, progress.connect(v, live.grew, settings, time.time(),
                                                  progress.sbg_seen(self, v))),
-                                 (3, progress.sync(v, hist.res, time.monotonic() - hist.res_at)),
+                                 (3, progress.sync(v, hist.res, time.monotonic() - hist.res_at, settings.streams,
+                                                   self.ptp_down())),
                                  (2, progress.calibrate(self.tap.extrinsic, time.time())),
-                                 (0, progress.record(v, settings.streams)),
+                                 (0, progress.record(v, settings.streams, self.ptp_down())),
                                  (1, progress.review(self.library, self.replay_player))):
             self.steps.set_step(i, state, line)
+
+    def ptp_down(self):
+        """The Sync screen's newest current answer says ptp4l is not running (False before it has one)."""
+        hist = getattr(self, 'sync_hist', None)  # the Record screen is built before the Sync screen
+        return bool(hist) and hist.ptp_down()
 
     def rescan_libraries(self, *_):
         for lib in self.findChildren(Library):
