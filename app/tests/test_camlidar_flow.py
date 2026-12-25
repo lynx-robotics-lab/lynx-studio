@@ -234,8 +234,8 @@ def test_calibrate_screen_camera_mode(qapp, xdg, monkeypatch):
     assert scr.pages.currentIndex() == 1 and win.calib_mode == 1 and (32957407, True) in flags
     page.poll()
     _wait(qapp, page)
-    assert page.r_corners.text() == '24/24' and page.st.flow is not None and 'OK' in page.image.text
-    assert not page.solve_b.isEnabled() and page.poses_l.text() == 'NO POSES YET'
+    assert page.r_corners.text() == '24 of 24' and page.st.flow is not None and 'Board found' in page.image.text
+    assert not page.solve_b.isEnabled() and page.poses_l.text() == 'No poses yet'
     # tap frames: the Livox layer arrives fused into the Hesai frame; the page takes it back to the Livox frame
     ext = {'x': 0.1, 'y': -0.05, 'z': 0.2, 'roll': 0.01, 'pitch': -0.02, 'yaw': 0.5}
     win.tap.extrinsic = ext
@@ -263,7 +263,7 @@ def test_calibrate_screen_camera_mode(qapp, xdg, monkeypatch):
     assert page.solve_b.isEnabled() and len(page.poses_l.text().splitlines()) == 7
     page.solve_b.click()
     _wait(qapp, page)
-    assert page.accept_b.isEnabled() and 'LIVOX → CAMERA' in page.res_l.text(), page.status.text()
+    assert page.accept_b.isEnabled() and 'Livox to camera' in page.res_l.text(), page.status.text()
     page.accept_b.click()
     assert F.saved_T(32957407) is not None and 'Saved' in page.status.text() and not page.accept_b.isEnabled()
     win.build('White')  # a theme rebuild keeps the mode and poses
@@ -299,3 +299,62 @@ def test_stale_estimate_falls_back_to_the_range_shell():
         flow.image(i * 0.1, img)
     p, why = flow.capture()
     assert p is not None, why
+
+
+def test_camera_page_says_the_step_it_is_at(qapp, xdg, monkeypatch):
+    """One main action at a time, the headline and the bar name the step, nothing is saved before "Use it"."""
+    R0, t0 = pose(25, 20, 0, (0.1, -0.1, 1.5))
+    win, scr, page, _ = calib_page(qapp, xdg, monkeypatch, cv2.cvtColor(render(R0, t0), cv2.COLOR_GRAY2BGR))
+    win.go(2)
+    scr.set_mode(1)
+    main = lambda: [b.text() for b in (page.way.button, page.capture_b, page.solve_b, page.drop_b, page.reject_b,
+                                       page.accept_b) if b.objectName() == 'primary' and not b.isHidden()]
+    assert page.head.title_l.text() == 'Waiting for the camera' and not page.capture_b.isEnabled()
+    assert page.way.button.text() == 'Go to Record' and not page.way.button.isHidden()
+    page.poll()
+    _wait(qapp, page)
+    assert page.head.title_l.text() == 'Collect poses' and main() == ['Capture'] and page.capture_b.isEnabled()
+    assert page.way.button.isHidden() and page.accept_b.isHidden() and page.results.isHidden()
+    rng = np.random.default_rng(2)
+    for yaw, pitch, c in ((25, 20, 1.6), (30, 0, 2.2), (-30, 0, 2.0), (0, 30, 2.3), (0, -30, 2.2), (25, 25, 2.4),
+                          (-25, -25, 1.8)):
+        R1, t1 = pose(yaw, pitch, 0, (0.1, 0, c))
+        page.st.flow.poses.append({'R': R1, 't': t1, 'points': lidar_cloud(R1, t1, rng, 400)[:400], 'n_points': 400,
+                                   'rings': None})
+    page.refresh()
+    assert page.head.title_l.text() == 'Ready to solve' and main() == ['Solve']
+    page.busy = True  # a detection is running when Solve is clicked: the click is not lost
+    page.solve_b.click()
+    assert page.queued and page.head.title_l.text() == 'Solving…' and not page.solve_b.isEnabled()
+    page.on_done(('det', (None, None, None)))
+    _wait(qapp, page)
+    assert page.st.flow.result and page.head.title_l.text() == 'Solved from 7 poses' and main() == ['Use it']
+    assert page.gap.value_l.text().endswith('mm') and page.odd.value_l.text() == 'None'
+    assert not (xdg / 'lynx-studio' / 'calibration.json').exists()
+
+    def fail(*a):
+        raise OSError('disk full')
+    monkeypatch.setattr(calibration, '_write', fail)
+    page.accept_b.click()
+    assert page.st.flow.result and page.accept_b.isEnabled() and 'disk full' in page.bar.sub.full
+    page.st.flow.result['outliers'] = [3]
+    page.refresh()
+    assert page.head.title_l.text() == 'Some poses do not fit' and page.head.state == 'warn'
+    assert page.odd.value_l.text() == 'Pose 4' and page.odd.state == 'warn' and not page.drop_b.isHidden()
+    page.reject_b.click()
+    assert page.st.flow.result is None and not (xdg / 'lynx-studio' / 'calibration.json').exists()
+    win.close()
+
+
+def test_camera_page_without_a_camera_leads_to_connect(qapp, xdg):
+    from lynx_studio.main_window import MainWindow
+    from lynx_studio.settings import Settings
+
+    win = MainWindow(Settings())
+    scr = win.stack.widget(2)
+    page = scr.cam_page
+    assert page.head.title_l.text() == 'No camera' and page.way.button.text() == 'Go to Connect'
+    assert not page.capture_b.isEnabled() and page.bar.sub.full == 'Add one on the Connect screen.'
+    page.way.button.click()
+    assert win.stack.currentIndex() == 4
+    win.close()
