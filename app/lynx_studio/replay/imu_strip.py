@@ -4,12 +4,12 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from ..fonts import MONO
+from ..fonts import SANS
 from ..theme import T
 from ..widgets import polyline
 from .player import GAP_NS, IMU_HALF_NS
 
-ROWS = (('GYRO', 'gyro', 0.25), ('ACCEL', 'acc', 0.15))  # (label, key, units per 40 % of the half height) as in preview2
+ROWS = (('Gyro', 'gyro', 0.25), ('Accel', 'acc', 0.15))  # (label, key, units per 40 % of the half height) as in preview2
 
 
 class ImuStrip(QWidget):
@@ -43,7 +43,7 @@ class ImuStrip(QWidget):
             mid = k * half + half / 2
             p.setPen(QPen(QColor(T['line']), 1))
             p.drawLine(70, int(mid), W - 16, int(mid))
-            p.setFont(QFont(MONO, 8))
+            p.setFont(QFont(SANS, 9))
             p.setPen(QColor(T['fg3']))
             p.drawText(QRectF(14, mid - 8, 50, 16), Qt.AlignLeft | Qt.AlignVCenter, name)
             if imu is None:
@@ -61,7 +61,7 @@ class ImuStrip(QWidget):
         x = 70 + self.back / (self.back + self.fwd) * (W - 86)
         if nodata:
             p.setPen(QColor(T['fg4']))
-            p.drawText(QRectF(x + 12, 0, W, Hh), Qt.AlignLeft | Qt.AlignVCenter, 'NO IMU DATA HERE')
+            p.drawText(QRectF(x + 12, 0, W, Hh), Qt.AlignLeft | Qt.AlignVCenter, 'No IMU data here')
         p.setPen(QPen(QColor(T['acc_line']), 1))
         p.drawLine(int(x), 0, int(x), Hh)
         p.end()

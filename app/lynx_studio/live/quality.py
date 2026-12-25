@@ -16,21 +16,21 @@ from PySide6.QtWidgets import QGridLayout, QWidget
 
 from ..orient import OrientationMarker, RelYaw, euler, quat_from_euler, quat_from_tilt, quat_to_R, tilt_from_accel, yaw_text
 from ..theme import T
-from ..widgets import L, V, polyline
+from ..widgets import L, V, polyline, tabular
 
 WINDOW_S = 60
 TILT_S = 0.25  # the Livox accel (in g) is averaged over this long before the tilt is taken
 MIN_G = 0.1  # a mean smaller than this is not a gravity reading
 SYNCED = ('ptp_locked', 'ptp_synced')
 # (key, title, tap rate key, rigd sensor key, has its own drop count: the Livox's one counter is shown on its points)
-STREAMS = (('hesai', 'HESAI POINTS', 'hes', 'hesai', True), ('livox_points', 'LIVOX POINTS', 'liv', 'livox', True),
-           ('livox_imu', 'LIVOX IMU', 'imu', 'livox', False))
-METRICS = (('rate', 'RATE HZ'), ('drops', 'DROPS /S'), ('sync', 'SYNC'))
-SBG_METRICS = (('rate', 'IMU HZ'), ('drops', 'LINK ERR /S'), ('sats', 'SATS USED'), ('cn0', 'C/N0 DB-HZ'))
+STREAMS = (('hesai', 'Hesai points', 'hes', 'hesai', True), ('livox_points', 'Livox points', 'liv', 'livox', True),
+           ('livox_imu', 'Livox IMU', 'imu', 'livox', False))
+METRICS = (('rate', 'Rate, Hz'), ('drops', 'Drops a second'), ('sync', 'Sync'))
+SBG_METRICS = (('rate', 'IMU, Hz'), ('drops', 'Link errors a second'), ('sats', 'Satellites used'), ('cn0', 'C/N0, dB-Hz'))
 GOOD_SATS, GOOD_CN0 = 4, 37  # below these the sparkline turns warn: no fix possible / weak signals (rigd's own thresholds)
-ZED_METRICS = (('rate', 'FPS'), ('drops', 'DROPS /S'), ('imu', 'IMU HZ'))
+ZED_METRICS = (('rate', 'Frames a second'), ('drops', 'Drops a second'), ('imu', 'IMU, Hz'))
 ZED_SLOTS = ('zed1', 'zed2')
-MARKERS = (('livox', 'LIVOX', False), ('sbg', 'SBG', True), ('zed1', 'ZED 1', False), ('zed2', 'ZED 2', False))
+MARKERS = (('livox', 'Livox', False), ('sbg', 'SBG', True), ('zed1', 'ZED 1', False), ('zed2', 'ZED 2', False))
 MARKER_TIPS = {'livox': 'Livox Mid-360: accelerometer tilt, no heading', 'sbg': 'SBG Ellipse-D: EKF orientation',
                'zed1': 'ZED 2i 1: SDK IMU orientation, heading not referenced', 'zed2': 'ZED 2i 2: SDK IMU orientation, heading not referenced'}
 EKF_MODES = ('UNINITIALIZED', 'VERTICAL_GYRO', 'AHRS', 'NAV_VELOCITY', 'NAV_POSITION')  # sbg.ekf.mode
@@ -47,7 +47,7 @@ def zed_quat(xyzw):
 
 
 class Spark(QWidget):
-    """The last WINDOW_S seconds of (time, value) as a polyline on void. `kind` picks the scale and colour."""
+    """The last WINDOW_S seconds of (time, value) as a polyline on a hairline. `kind` picks the scale and colour."""
 
     def __init__(self, kind):
         super().__init__()
@@ -66,7 +66,6 @@ class Spark(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         W, Hh = self.width(), self.height()
-        p.fillRect(self.rect(), QColor(T['void']))
         p.setPen(QPen(QColor(T['line']), 1))
         p.drawLine(0, Hh - 1, W, Hh - 1)
         if len(self.pts) > 1:
@@ -74,7 +73,7 @@ class Spark(QWidget):
             t, v = (np.array(a) for a in zip(*self.pts))
             hi = {'sync': 1.0, 'drops': max(1.0, v.max()), 'cn0': 55.0}.get(self.kind, max(1.0, v.max() * 1.25))  # rate, imu, sats
             last = v[-1]
-            col = {'rate': 'acc_ink', 'imu': 'acc_ink', 'drops': 'rec' if last > 0 else 'fg3', 'sync': 'ok' if last > 0 else 'warn',
+            col = {'rate': 'data', 'imu': 'data', 'drops': 'rec' if last > 0 else 'fg3', 'sync': 'ok' if last > 0 else 'warn',
                    'sats': 'ok' if last >= GOOD_SATS else 'warn', 'cn0': 'ok' if last >= GOOD_CN0 else 'warn'}[self.kind]
             p.setPen(QPen(QColor(T[col]), 1.3))
             polyline(p, 2 + np.clip(1 - (now - t) / WINDOW_S, 0, 1) * (W - 4), Hh - 3 - v / hi * (Hh - 7))
@@ -93,7 +92,7 @@ class QualityPanel(QWidget):
         grid.setColumnStretch(2, 1)
         r = 0
         zeds = [(k, f'ZED {i + 1}', ZED_METRICS) for i, k in enumerate(ZED_SLOTS)]
-        for key, title, metrics in [(k, t, METRICS) for k, t, *_ in STREAMS] + [('sbg', 'SBG ELLIPSE-D', SBG_METRICS)] + zeds:
+        for key, title, metrics in [(k, t, METRICS) for k, t, *_ in STREAMS] + [('sbg', 'SBG Ellipse-D', SBG_METRICS)] + zeds:
             head = L(title, 'metaw')
             head.setMinimumHeight(22)
             grid.addWidget(head, r, 0, 1, 3)
@@ -102,8 +101,8 @@ class QualityPanel(QWidget):
                 head.hide()
             r += 1
             for m, label in metrics:
-                val, spark = L('—', 'meta'), Spark(m)
-                val.setMinimumWidth(48)
+                val, spark = tabular(L('Unknown', 'meta')), Spark(m)
+                val.setMinimumWidth(62)  # 'Unknown', so a first value does not move the trace
                 val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 for c, w in enumerate((L(label, 'meta'), val, spark)):
                     grid.addWidget(w, r, c)
@@ -157,7 +156,7 @@ class QualityPanel(QWidget):
             shown = serial is not None
             if self.zed_serials.get(key) != serial:
                 self.zed_serials[key] = serial
-                self.zed_titles[key].setText(f'ZED 2I  {serial}' if shown else '')
+                self.zed_titles[key].setText(f'ZED 2i {serial}' if shown else '')
                 for m, _ in ZED_METRICS:
                     self.rows[key, m][1].pts.clear()
             for w in [self.zed_titles[key]] + [x for m, _ in ZED_METRICS for x in (self.zed_titles[key, m], *self.rows[key, m])]:
@@ -201,10 +200,10 @@ class QualityPanel(QWidget):
             val, spark = self.rows[key, m]
             v = vals.get(m)
             if v is None:
-                val.setText('—')
+                val.setText('Unknown')
                 continue
             spark.push(v, now)
-            val.setText({'rate': f'{v:.1f}', 'imu': f'{v:.0f}', 'drops': f'{v:.0f}', 'sync': 'YES' if v else 'NO', 'sats': f'{v:.0f}', 'cn0': f'{v:.0f}'}[m])
+            val.setText({'rate': f'{v:.1f}', 'imu': f'{v:.0f}', 'drops': f'{v:.0f}', 'sync': 'Yes' if v else 'No', 'sats': f'{v:.0f}', 'cn0': f'{v:.0f}'}[m])
 
     def _sbg(self, raw, prev, dt, now):
         """The SBG row and marker. The marker's yaw is referenced only while the INS reports a valid heading (dual-antenna

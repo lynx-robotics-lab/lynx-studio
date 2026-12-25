@@ -57,7 +57,7 @@ def test_quality_panel_takes_status_and_imu(qapp):
                'livox': {'lost': 0, 'sync': {'state': 'unsynced'}}}
         q.on_status(raw, hz, now=float(i))
     q.on_status({})  # rigd stopped: no error, values go blank
-    assert q.rows['hesai', 'rate'][0].text() == '—' and len(q.rows['hesai', 'rate'][1].pts) == 5
+    assert q.rows['hesai', 'rate'][0].text() == 'Unknown' and len(q.rows['hesai', 'rate'][1].pts) == 5
     assert [p[1] for p in q.rows['hesai', 'drops'][1].pts] == [2.0] * 4 and not q.rows['livox_imu', 'drops'][1].pts
     assert [p[1] for p in q.rows['livox_points', 'sync'][1].pts] == [0.0] * 5
     t = np.arange(50) * 5_000_000
@@ -85,12 +85,12 @@ def test_quality_panel_sbg_row_and_marker(qapp):
                             'gnss': {'sv_used': 0, 'cn0_mean': None}, 'ekf': {'roll': 0.1, 'pitch': 0.0, 'yaw': 0.5}}
     q.on_status({'pid': 1, 't': 10.0, 'sbg': sbg(0, False)}, {}, now=0.0)
     q.on_status({'pid': 1, 't': 11.0, 'sbg': sbg(3, True)}, {}, now=1.0)
-    assert q.rows['sbg', 'rate'][0].text() == '10.0' and q.rows['sbg', 'sats'][0].text() == '0' and q.rows['sbg', 'cn0'][0].text() == '—'
+    assert q.rows['sbg', 'rate'][0].text() == '10.0' and q.rows['sbg', 'sats'][0].text() == '0' and q.rows['sbg', 'cn0'][0].text() == 'Unknown'
     assert [p[1] for p in q.rows['sbg', 'drops'][1].pts] == [3.0]
     mk = q.markers['sbg']
     assert mk.yaw_referenced and euler(quat_to_R(mk.q)) == pytest.approx((0.1, 0.0, -0.5))  # NED yaw clockwise -> marker CCW
     q.on_status({'pid': 1, 't': 12.0, 'sbg': {'connected': False}}, {}, now=2.0)
-    assert mk.q is None and q.rows['sbg', 'rate'][0].text() == '—'
+    assert mk.q is None and q.rows['sbg', 'rate'][0].text() == 'Unknown'
 
 
 def test_zed_quat_camera_frame_to_marker():
@@ -116,11 +116,11 @@ def test_quality_panel_zed_rows_and_markers(qapp):
     assert not q.zed_titles['zed1'].isVisible() and q.markers['zed1'].q is None  # no camera: row hidden, marker grey
     q.on_status({'pid': 1, 't': 11.0, 'zed': {'32957407': zed(2), '5': zed(0, 'opening')}}, {}, now=1.0)
     q.on_status({'pid': 1, 't': 12.0, 'zed': {'32957407': zed(5), '5': zed(0, 'opening')}}, {}, now=2.0)
-    assert q.zed_titles['zed1'].text() == 'ZED 2I  5' and q.zed_titles['zed2'].text() == 'ZED 2I  32957407'  # serial order
+    assert q.zed_titles['zed1'].text() == 'ZED 2i 5' and q.zed_titles['zed2'].text() == 'ZED 2i 32957407'  # serial order
     assert q.rows['zed2', 'rate'][0].text() == '29.9' and q.rows['zed2', 'imu'][0].text() == '400'
     assert [p[1] for p in q.rows['zed2', 'drops'][1].pts] == [3.0]
     assert q.markers['zed2'].q == (1, 0, 0, 0) and not q.markers['zed2'].yaw_referenced
-    assert q.markers['zed1'].q is None and q.rows['zed1', 'rate'][0].text() == '—'  # opening: no figures yet
+    assert q.markers['zed1'].q is None and q.rows['zed1', 'rate'][0].text() == 'Unknown'  # opening: no figures yet
     assert q.zed_titles['zed1'].isVisible()
 
 

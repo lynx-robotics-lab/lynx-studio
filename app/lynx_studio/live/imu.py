@@ -16,12 +16,13 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QFrame, QListWidget, QListWidgetItem, QPushButton, QSizePolicy, QStackedWidget,
                                QWidget)
 
-from ..fonts import MONO
+from ..fonts import SANS
 from ..orient import AXIS_COLORS, OrientationMarker, RelYaw, euler, quat_to_R
 from ..theme import SWATCHES, T
 from ..timesync import gyro_offset, min_delay_fit
-from ..widgets import H, L, V, polyline, toggles
+from ..widgets import H, L, V, polyline, tabular, toggles
 from ..zed import shm
+from .camera import tnum
 from .quality import QualityPanel, livox_marker, sbg_euler, zed_quat
 
 G = 9.80665
@@ -33,9 +34,9 @@ LIVE_S = 2.0  # an IMU with no sample for longer is greyed
 FRAME_MS = 33
 GAP_S = 0.25  # samples further apart are drawn as separate runs
 # (column, title, unit, scale, channel names); a source shows the plots whose column it has
-PLOTS = (('acc', 'ACCELEROMETER', 'm/s²', 1.0, 'XYZ', 1.0), ('gyro', 'GYROSCOPE', '°/s', 180 / math.pi, 'XYZ', 2.0),
-         ('mag', 'MAGNETOMETER', 'µT', 1.0, 'XYZ', 4.0), ('baro', 'BAROMETER', 'hPa', 1.0, ('P',), 0.5),
-         ('temp', 'TEMPERATURE', '°C', 1.0, ('T',), 2.0))  # (..., smallest y range drawn: sensor noise never fills a plot)
+PLOTS = (('acc', 'Accelerometer', 'm/s²', 1.0, 'XYZ', 1.0), ('gyro', 'Gyroscope', '°/s', 180 / math.pi, 'XYZ', 2.0),
+         ('mag', 'Magnetometer', 'µT', 1.0, 'XYZ', 4.0), ('baro', 'Barometer', 'hPa', 1.0, ('P',), 0.5),
+         ('temp', 'Temperature', '°C', 1.0, ('T',), 2.0))  # (..., smallest y range drawn: sensor noise never fills a plot)
 
 
 def altitude_m(hpa):
@@ -135,9 +136,9 @@ class Plot(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         W, Hh = self.width(), self.height()
         p.fillRect(self.rect(), QColor(T['void']))
-        p.setFont(QFont(MONO, 8))
+        p.setFont(tnum(QFont(SANS, 9)))
         p.setPen(QColor(T['fg2']))
-        p.drawText(QRectF(10, 4, 220, 14), Qt.AlignLeft | Qt.AlignVCenter, f'{self.title}  {self.unit}')
+        p.drawText(QRectF(10, 4, 220, 16), Qt.AlignLeft | Qt.AlignVCenter, f'{self.title}, {self.unit}')
         top, left, right, bottom = 22, 58, 10, 16
         pw, ph = W - left - right, Hh - top - bottom
         p.setPen(QPen(QColor(T['line']), 1))
@@ -148,7 +149,7 @@ class Plot(QWidget):
         ok = self.t is not None and len(self.t) > 1
         if not ok:
             p.setPen(QColor(T['fg4']))
-            p.drawText(QRectF(left, top, pw, ph), Qt.AlignCenter, 'NO DATA')
+            p.drawText(QRectF(left, top, pw, ph), Qt.AlignCenter, 'No data yet')
             p.end()
             return
         t, y = self.t, self.y
@@ -164,8 +165,8 @@ class Plot(QWidget):
         p.setPen(QColor(T['fg3']))
         for v, yy in ((hi, top), (lo, top + ph - 12)):
             p.drawText(QRectF(0, yy, left - 6, 12), Qt.AlignRight | Qt.AlignVCenter, f'{v:.1f}' if abs(v) >= 100 else f'{v:.3g}')
-        p.drawText(QRectF(left, top + ph + 2, pw, 12), Qt.AlignRight, 'NOW')
-        p.drawText(QRectF(left, top + ph + 2, pw, 12), Qt.AlignLeft, f'-{self.window} S')
+        p.drawText(QRectF(left, top + ph + 2, pw, 12), Qt.AlignRight, 'now')
+        p.drawText(QRectF(left, top + ph + 2, pw, 12), Qt.AlignLeft, f'-{self.window} s')
         if lo < 0 < hi:
             p.setPen(QPen(QColor(T['edge']), 1, Qt.DashLine))
             z = top + ph - (0 - lo) / (hi - lo) * ph
@@ -187,7 +188,7 @@ class Plot(QWidget):
         for j, n in enumerate(self.names):  # current values, in each trace's colour
             v = y[-1, j]
             p.setPen(QColor(self.colors[j % len(self.colors)]))
-            text = f'{n} {v:+.3f}' if math.isfinite(v) else f'{n} —'
+            text = f'{n} {v:+.3f}' if math.isfinite(v) else f'{n} unknown'
             p.drawText(QRectF(x, 4, 140, 14), Qt.AlignLeft | Qt.AlignVCenter, text)
             x += p.fontMetrics().horizontalAdvance(text) + 18
         if self.extra:
@@ -246,12 +247,12 @@ class ImuWorkspace(QWidget):
         self.settings, self.hist, self.raw = settings, History(), {}
         self.ring_since, self.sources, self.key = {}, [], 'livox'
         self.window = 30
-        self.mode = toggles(['SENSOR', 'COMPARE'], 0, self.set_mode)
-        self.win_btns = toggles([f'{w} S' for w in WINDOWS], WINDOWS.index(self.window), self.set_window)
+        self.mode = toggles(['One sensor', 'Compare'], 0, self.set_mode)
+        self.win_btns = toggles([f'{w} s' for w in WINDOWS], WINDOWS.index(self.window), self.set_window)
         self.pages = QStackedWidget()
         self.pages.addWidget(self._sensor_page())
         self.pages.addWidget(self._compare_page())
-        self.setLayout(V(H(self.mode, None, L('WINDOW', 'meta'), self.win_btns, spacing=12), self.pages, spacing=10,
+        self.setLayout(V(H(self.mode, None, L('Window', 'meta'), self.win_btns, spacing=12), self.pages, spacing=10,
                          margins=(18, 12, 18, 18)))
         self.timer = QTimer(self, interval=FRAME_MS, timeout=self.tick)
         self.frames = 0  # repaints, for the rate readout in tests and measurements
@@ -265,12 +266,12 @@ class ImuWorkspace(QWidget):
         self.big.setFixedWidth(self.big.BOX + 130)
         self.feed = MarkerFeed(self.big)
         self.name, self.rate = L('', 'h'), L('', 'meta')
-        self.rpy = [L('—', 'num') for _ in range(3)]
+        self.rpy = [tabular(L('Unknown', 'num')) for _ in range(3)]
         self.yaw_note = L('', 'note', wrap=True)
         read = V(self.name, self.rate, spacing=4)
         read.addSpacing(10)
-        self.yaw_cap = L('YAW', 'meta')
-        for lab, cap in zip(self.rpy, (L('ROLL', 'meta'), L('PITCH', 'meta'), self.yaw_cap)):
+        self.yaw_cap = L('Yaw', 'meta')
+        for lab, cap in zip(self.rpy, (L('Roll', 'meta'), L('Pitch', 'meta'), self.yaw_cap)):
             read.addLayout(V(lab, cap, spacing=0))
         read.addWidget(self.yaw_note)
         read.addStretch(1)
@@ -286,7 +287,7 @@ class ImuWorkspace(QWidget):
     def _compare_page(self):
         self.cmp_row = H(spacing=10, margins=(0, 0, 0, 0))
         self.cmp_feeds = {}
-        self.omega = Plot('|GYRO|', '°/s', [], [c for _, c in SWATCHES[T['mode']][2:]], h=180)  # readable in either mode
+        self.omega = Plot('Gyro magnitude', '°/s', [], [c for _, c in SWATCHES[T['mode']][2:]], h=180)  # readable in either mode
         self.est = QPushButton('Estimate time offsets')
         self.est.setObjectName('outline')
         self.est.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
@@ -305,7 +306,7 @@ class ImuWorkspace(QWidget):
 
     def sync(self, cams):
         """The IMU list: Livox, SBG, then each enabled camera (rebuilt when that set changes)."""
-        sources = [('livox', 'LIVOX MID-360'), ('sbg', 'SBG ELLIPSE-D')] + [(f"zed:{c['serial']}", f"ZED 2i {c['serial']}") for c in cams]
+        sources = [('livox', 'Livox Mid-360'), ('sbg', 'SBG Ellipse-D')] + [(f"zed:{c['serial']}", f"ZED 2i {c['serial']}") for c in cams]
         if sources == self.sources:
             return
         self.sources = sources
@@ -387,23 +388,23 @@ class ImuWorkspace(QWidget):
         d = self.hist.get(k, self.window) if self.hist.live(k) else None
         self.feed.update(k, self.hist, self.raw)
         if d is not None and len(d['t']) > 1:
-            self.rate.setText(f'{rate_hz(d):.0f} HZ  ·  {len(d["t"]):,} SAMPLES IN VIEW')
+            self.rate.setText(f'{rate_hz(d):.0f} Hz, {len(d["t"]):,} samples in view')
         else:
-            self.rate.setText('NOT RUNNING' if not self.hist.live(k) else 'WAITING FOR DATA')
+            self.rate.setText('Not running' if not self.hist.live(k) else 'Waiting for data')
         q = self.big.q
         if q is not None:
             roll, pitch, _ = euler(quat_to_R(q))
             self.rpy[0].setText(f'{math.degrees(roll):+.1f}°')
             self.rpy[1].setText(f'{math.degrees(pitch):+.1f}°')
             words = (self.big.yaw_line or '').split()
-            ang = next((w for w in words if '°' in w), '—')
+            ang = next((w for w in words if '°' in w), 'Unknown')
             self.rpy[2].setText(ang)  # e.g. 'REL +3.1° mag NO CAL': the angle big, its source in the caption
-            self.yaw_cap.setText('YAW  ' + ' '.join(w for w in words if w != ang))
+            self.yaw_cap.setText('Yaw ' + ' '.join(w for w in words if w != ang))
             self.yaw_note.setText(self.big.toolTip())
         else:
             for lab in self.rpy:
-                lab.setText('—')
-            self.yaw_cap.setText('YAW')
+                lab.setText('Unknown')
+            self.yaw_cap.setText('Yaw')
             self.yaw_note.setText('')
         t = None if d is None else (d['t'].astype(np.int64) - int(d['t'][-1])) / 1e9
         for c, _, _, scale, _, _ in PLOTS:
@@ -412,7 +413,7 @@ class ImuWorkspace(QWidget):
             plot.setVisible(has or (c in ('acc', 'gyro')))
             if has:
                 y = np.asarray(d[c], float) * scale
-                extra = f'ALT {altitude_m(y[-1, 0]):.1f} M' if c == 'baro' and np.isfinite(y[-1, 0]) else ''
+                extra = f'altitude {altitude_m(y[-1, 0]):.1f} m' if c == 'baro' and np.isfinite(y[-1, 0]) else ''
                 plot.set_data(t, y, self.window, extra)
             else:
                 plot.set_data(None, None, self.window)
@@ -454,7 +455,7 @@ class ImuWorkspace(QWidget):
         finally:
             QApplication.restoreOverrideCursor()
         names = dict(self.sources)
-        lines = [f'REFERENCE  {names[ref]}']
+        lines = [f'Reference: {names[ref]}']
         for k, r in res.items():
-            lines.append(f'{names[k]}:  ' + (f'LAG {r[0]:+.1f} MS  ·  CORR {r[1]:.2f}' if isinstance(r, tuple) else r.upper()))
+            lines.append(f'{names[k]}: ' + (f'lag {r[0]:+.1f} ms, correlation {r[1]:.2f}' if isinstance(r, tuple) else r))
         self.est_out.setText('<br>'.join(lines))
