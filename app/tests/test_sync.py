@@ -607,3 +607,23 @@ def test_the_bar_says_the_checks_failed_and_a_missing_lidar_is_said_beside_anoth
     assert scr.actions.title.full == 'Waiting for the Livox' and 'heard from' in scr.actions.sub.full
     assert sc.check_rcvbuf(212992, None).text == 'Receive buffer limit 0.2 MB, sensors want 8 MB'
     win.close()
+
+
+def test_a_failed_probe_leaves_the_bar_on_what_the_sensors_say(qapp, xdg, monkeypatch):
+    """"The checks couldn't run" titles the bar only when the sensors say nothing else: synced, or none heard from."""
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    view = locked(win.rigd.view())
+    view['raw'] = {k: {'sync': {'state': 'unsynced'}} for k in view['raw']}
+    shown(win, scr, monkeypatch, None, view)
+    scr.on_probed((scr.token, OSError('no route')))
+    assert scr.actions.title.full == "Clocks aren't in sync"
+    view = locked(win.rigd.view())
+    del view['raw']['livox']
+    shown(win, scr, monkeypatch, None, view)
+    scr.on_probed((scr.token, OSError('no route')))
+    assert scr.actions.title.full == 'Waiting for the Livox'
+    shown(win, scr, monkeypatch, None)  # no sensor heard from
+    scr.on_probed((scr.token, OSError('no route')))
+    assert scr.actions.title.full == "The checks couldn't run"
+    win.close()

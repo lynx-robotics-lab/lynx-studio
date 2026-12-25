@@ -203,11 +203,15 @@ def missing_lidars(raw, streams):
     return [sensor.capitalize() for sensor in dict.fromkeys(selected) if not raw.get(sensor)]
 
 
+def lidar_selected(streams):
+    return any(stream in streams for stream, *_ in LIDAR_STREAMS)
+
+
 def ready(raw, streams, down):
     """The one rule for "ready" (header, step tiles, Sync, Record bar): every selected lidar is heard from and locked, and
-    the shared clock runs (`down`: it does not). True with no lidar selected."""
-    if not any(stream in streams for stream, *_ in LIDAR_STREAMS):
-        return True
+    the shared clock runs (`down`: it does not). With no lidar selected, the shared clock alone decides."""
+    if not lidar_selected(streams):
+        return not down
     return not down and not missing_lidars(raw, streams) and all_synced(raw)
 
 
@@ -216,6 +220,8 @@ def sync_warning(raw, streams, down, recording):
     (ptp4l) has stopped, which the lidars themselves do not report while they are still locked."""
     if ready(raw, streams, down):
         return ''
+    if not lidar_selected(streams):
+        return 'The shared clock has stopped.'
     if not all_synced(raw):
         return UNSYNCED[recording]
     return CLOCK_STOPPED[recording] if down else ''  # else a lidar is missing: the bar names it itself
@@ -949,7 +955,8 @@ class LiveScreen(QWidget):
         state, title = self.headline(rows, names)
         card = state, title
         if run and state == 'ok' and sync_warning(raw, self.settings.streams, self.win.ptp_down(), self.v['mode'] == 'record'):
-            card = 'warn', "Arriving, but the clocks aren't in sync"  # the bar has its own words for it
+            what = "clocks aren't in sync" if lidar_selected(self.settings.streams) else 'shared clock has stopped'
+            card = 'warn', f'Arriving, but the {what}'  # the bar has its own words for it
         notes, foot = [], ''
         if run:
             if self.view.tag and self.view.tag[2] != 'rec':
@@ -1062,7 +1069,8 @@ class LiveScreen(QWidget):
         elif v['mode'] == 'record':
             down = self.win.ptp_down()
             clocks = ('' if not sync_warning(raw, self.settings.streams, down, True) else
-                      ', shared clock not running' if down and all_synced(raw) else ', unsynced')
+                      ', shared clock not running' if down and (all_synced(raw) or not lidar_selected(self.settings.streams))
+                      else ', unsynced')
             text, col = (f'Recording {hms(elapsed(raw))}' + (', data dropout' if red else '')
                          + ''.join(f', {name} not running' for name in missing_lidars(raw, self.settings.streams))
                          + clocks, 'rec')

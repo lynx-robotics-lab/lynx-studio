@@ -943,3 +943,22 @@ def test_a_start_that_fails_at_once_is_not_the_old_recording(qapp, win, tmp_path
     scr.on_view(dead('cannot start rigd: a port is taken'))  # rigd never got a process: no other view in between
     assert scr.bar.title.full == 'The sensors failed to start' and scr.card.title.full == 'Recorder failed to start'
     assert 'stopped' not in scr.alert.text() and win.status.text() == 'Recorder failed to start'
+
+
+def test_a_stopped_shared_clock_warns_with_no_lidar_selected(qapp, win, monkeypatch):
+    monkeypatch.setattr(win, 'ptp_down', lambda: True)
+    win.settings.streams = ['sbg']
+    scr = live(win)
+    v = live_view()
+    v['raw'] = {'t': time.time(), 'pid': 1, 'sbg': {'connected': True}}
+    scr.on_view(v)
+    assert win.status.state == 'warn' and 'shared clock not running' in win.status.text()
+    assert progress.record(v, ['sbg'], True) == ('warn', 'Needs sync')
+    assert scr.bar.title.full == 'Ready to record, without sync' and scr.sync_warn.text() == 'The shared clock has stopped.'
+    assert "clocks aren't in sync" not in scr.card.title.full
+    rec = {**v, 'mode': 'record', 'session_dir': '/x/2026-12-25_10-00-00_hall'}
+    scr.on_view(rec)
+    assert win.status.text().endswith(', shared clock not running') and 'unsynced' not in win.status.text()
+    monkeypatch.setattr(win, 'ptp_down', lambda: False)
+    scr.on_view(v)
+    assert win.status.state == 'ok' and progress.record(v, ['sbg'], False) == ('todo', 'Ready')

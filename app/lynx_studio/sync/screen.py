@@ -591,18 +591,19 @@ class SyncScreen(QWidget):
 
     def show_bar(self, raw, rec, locked, down, failing, r, missing):
         synced, n = locked and not down, len(failing) or int(down)
+        heard = bool(raw and (raw.get('hesai') or raw.get('livox')))
         if n:
             title = 'One thing to fix' if n == 1 else f'{n} things to fix'
         elif synced:
             title = 'Clocks are in sync' if r else 'Checking…'
-        elif raw is not None and (raw.get('hesai') or raw.get('livox')):
+        elif heard:
             title = "Clocks aren't in sync"
         else:
             title = 'Checking…' if r is None else 'Waiting for the sensors'
         silent = missing[0] if missing and raw and not n else ''  # not heard from: nothing to compare, not "out of sync"
         if silent:
             title = f'Waiting for the {silent}'
-        if self.hist.error and not n and (synced or r is None):
+        if self.hist.error and not n and (synced or r is None and not heard):
             title = "The checks couldn't run"
         sub = ('Calibrate is next.' if synced else 'Continue opens once the shared clock runs again.' if down and locked
                else 'Continue opens once the running lidars are in sync.')
