@@ -162,6 +162,19 @@ def scrolled(widget_or_layout, right=14):
     return sa
 
 
+def page(widget_or_layout, width=1200):
+    """A screen's scrolling content on the page background: at most `width` wide, so a wide window does not stretch it."""
+    inner = QWidget()
+    inner.setMaximumWidth(width)
+    lay = QVBoxLayout(inner)
+    lay.setContentsMargins(0, 0, 0, 0)
+    add(lay, widget_or_layout)
+    outer = H(spacing=0, margins=(24, 4, 10, 8))
+    outer.addWidget(inner, 1)
+    outer.addStretch(0)
+    return scrolled(outer)
+
+
 def panel(widget_or_layout, width=None, margins=(20, 18, 20, 18)):
     """Chrome-coloured side/fill panel."""
     w = QWidget()

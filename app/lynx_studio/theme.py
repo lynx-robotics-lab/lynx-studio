@@ -98,6 +98,8 @@ QLabel#metaw {{ font-size: 13px; color: {t['fg2']}; }}
 QLabel#muted {{ color: {t['fg3']}; }}
 QLabel#strong {{ font-weight: 600; }}
 QLabel#h {{ font-size: 16px; font-weight: 600; }}
+QLabel#rowname {{ font-size: 17px; font-weight: 600; }}
+QLabel#cmd {{ font-family: '{MONO}'; font-size: 13px; color: {t['fg2']}; }}
 QLabel#body {{ color: {t['fg2']}; }}
 QLabel#bartitle {{ font-size: 20px; font-weight: 600; }}
 QLabel#headline, QLabel#stateL {{ font-size: 30px; font-weight: 600; }}
