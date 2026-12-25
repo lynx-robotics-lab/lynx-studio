@@ -86,7 +86,7 @@ def shots(app, win, out):
     win.rigd.start('preview')
     if pump(app, lambda: win.rigd.view()['state'] == 'running', 30):
         live = win.stack.widget(0)
-        pump(app, lambda: live.last is not None and live.h_tag.text() == '● LIVE', 30)
+        pump(app, lambda: live.last is not None and live.h_tag.text() == 'Live', 30)
         pump(app, lambda: False, 2)  # a few seconds of rates and the IMU strip
     for mode in ('Black', 'White'):
         win.build(mode)  # build() does not save the theme, so the user's choice is untouched
@@ -98,7 +98,7 @@ def shots(app, win, out):
             pump(app, lambda: False, 0.5)
             f = out / f'{mode.lower()}_{i + 1}_{name.lower()}.png'
             if name == 'Live':  # packets per second need two 1 Hz status samples after a rebuild
-                pump(app, lambda: win.stack.widget(0).h_pps.text() != '—', 5)
+                pump(app, lambda: win.stack.widget(0).h_pps.text() != 'Unknown', 5)
             pm = grab(win)
             if name == 'Live':  # the rebuild stalls the GUI and rigd's tap drops datagrams: "preview skipping frames" flickers on; retake until it is off
                 live = win.stack.widget(0)

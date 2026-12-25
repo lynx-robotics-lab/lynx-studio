@@ -186,7 +186,7 @@ def test_point_colours_are_per_mode(qapp, xdg):
 def test_all_buttons_styled(qapp, xdg):
     """Every button carries a stylesheet role, so none render with the native look."""
     win = MainWindow(Settings())
-    roles = ('tab', 'ib', 'mt', 'primary', 'quiet', 'legend', 'rec', 'outline', 'fb', 'themeswitch', 'step')
+    roles = ('tab', 'ib', 'mt', 'primary', 'quiet', 'legend', 'rec', 'outline', 'fb', 'themeswitch', 'step', 'disc')
     assert all(b.objectName() in roles and (b.objectName() == 'outline' or f'#{b.objectName()}' in qapp.styleSheet())
                for b in win.findChildren(QPushButton))  # outline is the plain QPushButton rule
     win.close()
@@ -291,11 +291,12 @@ def test_live_side_pane_is_narrower_under_1400_and_nothing_in_it_is_cut(qapp, xd
     win.go(0)
     win.show()
     lv = win.stack.widget(0)
+    lv.options_btn.setChecked(True)  # the pane is closed until asked for
     for w, side in ((1600, 380), (1280, 340)):
         win.resize(w, 720)
         qapp.processEvents()
         assert lv.side.width() == side
-    for lab, text in ((lv.l_imu, '1064'), (lv.l_sync, 'UNKNOWN'), (lv.h_pps, '3600'), (lv.h_off, '+19.00 µs')):
+    for lab, text in ((lv.l_imu, '1064'), (lv.l_sync, 'UNKNOWN'), (lv.h_pps, '3600'), (lv.h_off, '+19.00 µs'), (lv.h_lost, '1,234,567 (estimated)')):
         lab.setText(text)
     qapp.processEvents()
     area = lv.side.findChild(QScrollArea)

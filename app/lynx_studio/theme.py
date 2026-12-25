@@ -116,6 +116,7 @@ QFrame#notebox {{ background: {t['chrome']}; border-radius: 14px; }}
 QFrame#checkrow {{ border: none; border-bottom: 1px solid {t['line']}; }}
 QFrame#segs {{ background: {t['chrome']}; border: 1px solid {t['line']}; border-radius: 14px; }}
 QFrame#pop {{ background: {t['chrome']}; border: none; }}
+QFrame#float {{ background: {t['chrome']}; border: 1px solid {t['line']}; border-radius: 16px; }}
 
 QPushButton {{ background: transparent; border: 1px solid {t['edge']}; border-radius: 12px; padding: 0 16px; min-height: 38px;
               font-weight: 500; }}
@@ -134,8 +135,6 @@ QPushButton#rec {{ background: {t['rec_fill']}; color: #ffffff; border-color: {t
 QPushButton#rec:hover {{ background: {rec_hover}; }}
 QPushButton#rec:pressed {{ background: {rec_down}; }}
 QPushButton#rec:focus {{ border-color: {t['acc_line']}; }}
-QPushButton#rec[state="unsynced"] {{ background: {t['void']}; color: {t['warn']}; border-color: {t['warn']}; }}
-QPushButton#rec[state="stop"] {{ background: {t['void']}; color: {t['fg']}; border-color: {t['rec']}; }}
 QPushButton#rec:disabled {{ background: transparent; color: {t['fg4']}; border-color: {t['line']}; }}
 QPushButton#quiet {{ border-color: transparent; color: {t['fg3']}; }}
 QPushButton#quiet:hover {{ color: {t['fg']}; }}
@@ -179,7 +178,8 @@ QCheckBox::indicator:pressed {{ background: {t['raised']}; }}
 QCheckBox::indicator:checked:pressed {{ background: {down_fill}; }}
 QCheckBox::indicator:checked {{ background: {t['acc_fill']}; border-color: {t['acc_fill']}; image: url({tick}); }}
 QCheckBox::indicator:focus {{ border-color: {t['acc_line']}; }}
-QCheckBox::indicator:disabled, QCheckBox::indicator:checked:disabled {{ background: transparent; border-color: {t['line']}; }}
+QCheckBox::indicator:disabled {{ background: transparent; border-color: {t['line']}; }}
+QCheckBox::indicator:checked:disabled {{ background: {t['fg4']}; border-color: {t['fg4']}; }}
 
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {t['void']}; color: {t['fg']}; border: 1px solid {t['edge']};
     border-radius: 12px; padding: 0 12px; min-height: 38px; }}

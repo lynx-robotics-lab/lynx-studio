@@ -15,7 +15,7 @@ from .calib.screen import CalibScreen
 from .devices.screen import DevicesScreen
 from .elements import STATES, StepBar, btn
 from .live.rigd_client import RigdClient
-from .live.screen import LiveScreen
+from .live.screen import LiveScreen, can_record
 from .live.tap import Tap
 from .replay.library import Library
 from .replay.screen import ReplayScreen
@@ -194,7 +194,7 @@ class MainWindow(QMainWindow):
         """`rec_btn` follows rigd: usable while previewing or recording, 'Stop recording' while recording."""
         rec = v['mode'] == 'record'
         b = self.rec_btn
-        b.setEnabled(v['state'] == 'running' and v['mode'] in ('preview', 'record'))
+        b.setEnabled(can_record(v))
         b.setText('Stop recording' if rec else 'Record')
         b.setToolTip('Stop the recording  (Ctrl+R)' if rec else 'Start recording  (Ctrl+R)' if b.isEnabled() else
                      'Start the live preview first')

@@ -75,7 +75,7 @@ def test_preview_shows_frames(qapp, win):
     wait_until(qapp, lambda: names() == {'hes', 'liv'} and scr.last['imu'] is not None)
     assert len(scr.view.data) > 1000 and scr.last['hz']['imu'] > 50
     assert 'live' in win.status.text() or 'sensors' in win.status.text()
-    wait_until(qapp, lambda: scr.h_tag.text() == '● LIVE')  # status is 1 Hz
+    wait_until(qapp, lambda: scr.h_tag.text() == 'Live')  # status is 1 Hz
     assert scr.rec.isEnabled() and scr.sync_warn.isVisibleTo(scr)  # replay is never PTP: the warning shows, Record still works
     assert scr.sync_warn.text() == S.UNSYNCED_WARNING
     win.rigd.stop(False)
@@ -88,10 +88,13 @@ def test_record_creates_session_then_returns_to_preview(qapp, win):
     win.rigd.ended.connect(ended.append)
     scr = live(win)
     scr.name.setText('my run')
+    assert scr.rec.isHidden() and scr.sensors_btn.text() == 'Start sensors'
+    win.rigd.start('preview')  # Record follows rec_btn's rule: the sensors run first
+    wait_until(qapp, lambda: scr.rec.isEnabled())
     scr.rec.click()
     wait_until(qapp, lambda: win.rigd.view()['mode'] == 'record' and win.rigd.view()['state'] == 'running')
     wait_until(qapp, lambda: (win.rigd.view()['raw'].get('bytes') or 0) > 0)
-    assert scr.rec.text().strip() == 'Stop recording' and 'my_run' in scr.path.text()
+    assert scr.rec.text().strip() == 'Stop and save' and 'my_run' in scr.path.text() and scr.bar.title.full == 'my_run'
     assert win.status.text().startswith('Recording') and win.status.state == 'rec'
     # the lidar view is off while recording (no points drawn); Show and Hide switch it either way while it runs
     assert scr.lidar_paused and scr.show_lidar.isVisibleTo(scr) and not scr.hide_lidar.isVisibleTo(scr) and scr.view.n == 0
@@ -99,6 +102,7 @@ def test_record_creates_session_then_returns_to_preview(qapp, win):
     assert not scr.lidar_paused and not scr.show_lidar.isVisibleTo(scr) and scr.hide_lidar.isVisibleTo(scr)
     scr.hide_lidar.click()
     assert scr.lidar_paused and scr.show_lidar.isVisibleTo(scr) and not scr.hide_lidar.isVisibleTo(scr)
+    wait_until(qapp, lambda: time.monotonic() - scr.started_at > S.STOP_GUARD_S)
     scr.rec.click()  # stop: finalises, then back to preview
     wait_until(qapp, lambda: ended and win.rigd.view()['mode'] == 'preview' and win.rigd.view()['state'] == 'running')
     assert not scr.lidar_paused and not scr.show_lidar.isVisibleTo(scr) and not scr.hide_lidar.isVisibleTo(scr)  # back on
@@ -140,8 +144,8 @@ def test_reattach_through_window_shows_elapsed(qapp, xdg, replay):
     try:
         assert w.rigd.view()['mode'] == 'record'
         scr = live(w)
-        assert scr.rec.text().strip() == 'Stop recording' and not scr.name.isEnabled()
-        wait_until(qapp, lambda: scr.elapsed.text() != '00:00:00' or time.sleep(0.1))
+        assert scr.rec.text().strip() == 'Stop and save' and not scr.name.isEnabled()
+        wait_until(qapp, lambda: scr.elapsed.text() != '00:00' or time.sleep(0.1))
     finally:
         w.rigd.stop_sync(5)
         w.close()
@@ -153,7 +157,7 @@ def test_live_dropout_shown(qapp, win, replay):
     scr = live(win)
     wait_until(qapp, lambda: win.rigd.view()['state'] == 'running')
     wait_until(qapp, lambda: scr.hl['hesai'][0] == 'red', 20)
-    assert 'NO DATA FOR' in scr.hl['hesai'][1] and scr.h_tag.text().startswith('NO DATA FOR')
+    assert 'NO DATA FOR' in scr.hl['hesai'][1] and scr.h_tag.text().startswith('No data for')
     assert scr.view.tag[2] == 'rec' and 'dropout' in win.status.text()
     qapp.processEvents()
     assert scr.grab().width() > 0  # and the UI still paints
@@ -396,7 +400,7 @@ def test_skipping_tag_follows_rigd_tap_dropped_only(qapp, win):
     assert scr.view.tag is None
     scr.grew = S.growth({**raw, 'tap_dropped': 9}, raw)  # rigd dropped packets into the preview
     scr.refresh_view()
-    assert scr.view.tag and scr.view.tag[1] == 'PREVIEW SKIPPING FRAMES'
+    assert scr.view.tag and scr.view.tag[1] == 'The live view is skipping frames'
     scr.grew = S.growth(raw, raw)
     scr.refresh_view()
     assert scr.view.tag is None
