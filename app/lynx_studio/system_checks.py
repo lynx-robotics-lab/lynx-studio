@@ -31,7 +31,7 @@ class Check(NamedTuple):
 
 
 def mb(n):
-    return f'{n / (1 << 20):g} MB'
+    return f'{round(n / (1 << 20), 1):g} MB'
 
 
 def addresses(ip_json):

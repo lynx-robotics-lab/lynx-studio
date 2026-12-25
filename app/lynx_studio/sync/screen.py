@@ -20,7 +20,7 @@ from .. import progress, system_checks
 from ..devices.screen import recording
 from ..elements import STATES, ActionBar, CheckRow, ClickRow, HeadLine, btn, set_icon
 from ..icons import icon
-from ..live.screen import all_synced, hesai_sync, livox_sync, restyle
+from ..live.screen import all_synced, hesai_sync, livox_sync, missing_lidars, ready, restyle
 from ..replay.player import submit
 from ..system import helper
 from ..theme import T
@@ -108,14 +108,9 @@ def problem(c):
     return PROBLEMS.get(name, (c.text, 'Fix it', ''))
 
 
-def missing_lidars(raw, streams):
-    """The selected lidars rigd's status says nothing about."""
-    return [k.capitalize() for k, fields in progress.LIDAR_FIELDS.items()
-            if not raw.get(k) and any(stream in streams for stream, _ in fields)]
-
-
 def verdict(raw, ptp, failing, target=None, missing=(), error=''):
-    """(state, headline, what it means for a recording). `raw`: rigd's status while it runs, else None; `ptp`: the last
+    """(state, headline, what it means for a recording, the row the headline is about: a check's name, a lidar's, or '').
+    `raw`: rigd's status while it runs, else None; `ptp`: the last
     probe's, None when there is no current answer; `failing`: the current failing checks; `target`: the one the big button
     is about, which the headline names unless the clocks are in sync; `missing`: selected lidars not heard from; `error`:
     why the last probe failed."""
@@ -124,32 +119,39 @@ def verdict(raw, ptp, failing, target=None, missing=(), error=''):
     locked = raw is not None and all_synced(raw) and not missing
     drift = 'The lidars are still locked, but their clocks will drift apart until it runs again.'
     apart = "The lidars can still record, but their timestamps won't match each other."
+    clock = 'Shared clock (PTP)'
     if locked and not down:
         if ptp is None:  # not a tick: the rest is not known (yet)
-            return (('warn', 'The lidar clocks are locked', f'The other checks could not run: {error}') if error else
-                    ('none', 'The lidar clocks are locked', 'The rest is still being checked.'))
+            return (('warn', 'The lidar clocks are locked', f'The other checks could not run: {error}', '') if error else
+                    ('none', 'The lidar clocks are locked', 'The rest is still being checked.', ''))
         if not failing:
-            return 'ok', 'Clocks are in sync', 'The lidars share one clock, so their timestamps line up in a recording.'
-        first = problem(target or failing[0])[0]
+            return 'ok', 'Clocks are in sync', 'The lidars share one clock, so their timestamps line up in a recording.', ''
+        c = target or failing[0]
+        first = problem(c)[0]
         more = '' if len(failing) == 1 else f' {len(failing)} checks need attention.'
-        return 'warn', 'Clocks are in sync', f"A recording's timestamps line up. {first[0].upper()}{first[1:]}.{more}"
-    if target and name_of(target) != 'Shared clock (PTP)':
+        return ('warn', 'Clocks are in sync', f"A recording's timestamps line up. {first[0].upper()}{first[1:]}.{more}",
+                name_of(c))
+    if target and name_of(target) != clock:
         title, _, text = problem(target)
         if down:
             text += " The shared clock (PTP) isn't running either."
+        elif missing:
+            text += f' Nothing heard from the {missing[0]} yet.'
         elif heard and not locked:
             text += " The sensors' clocks aren't in sync."
-        return 'warn', title, text.strip()
+        return 'warn', title, text.strip(), name_of(target)
     if down:
-        return 'warn', PROBLEMS['Shared clock (PTP)'][0], drift if locked else apart
+        return 'warn', PROBLEMS[clock][0], drift if locked else apart, clock
     if missing and heard:
-        return 'warn', f'Nothing heard from the {missing[0]} yet', "The clocks can't be compared until both lidars send data."
+        return ('warn', f'Nothing heard from the {missing[0]} yet', "The clocks can't be compared until both lidars send data.",
+                missing[0])
     if heard:
-        return 'warn', "The sensors' clocks aren't in sync", f'{apart[:-1]}, and the recording is marked unsynced.'
+        which = 'Hesai' if raw.get('hesai') and not hesai_sync(raw['hesai'])[2] else 'Livox'
+        return ('warn', "The sensors' clocks aren't in sync", f'{apart[:-1]}, and the recording is marked unsynced.', which)
     if ptp is None:
-        return ('warn', "The checks couldn't run", error) if error else ('none', 'Checking the clocks…', '')
+        return ('warn', "The checks couldn't run", error, '') if error else ('none', 'Checking the clocks…', '', '')
     return ('warn' if failing else 'off'), 'No lidar clocks to check yet', (
-        'Start the sensors on Connect to see whether their clocks are in sync.')
+        'Start the sensors on Connect to see whether their clocks are in sync.'), ''
 
 
 def local_ptp():
@@ -183,6 +185,7 @@ class History:
         self.error = ''  # why the last probe failed
         self.fixing = set()  # Fix actions (helper args) running now
         self.fix_err = {}  # helper args -> why the last try failed
+        self.later = None  # (rigd pid, words): a fix that waits for the sensors' next start
         self.pid = None  # the rigd run the frame times belong to
 
     def ptp_down(self):
@@ -360,7 +363,7 @@ class SyncScreen(QWidget):
         self.actions.add(self.record_btn, self.next_btn)
         body = H(left, self.side, spacing=48, margins=(0, 12, 0, 0))
         body.setStretch(0, 1)
-        self.setLayout(V(page(body, 1400), self.actions, spacing=0, margins=(0, 0, 0, 0)))
+        self.setLayout(V(page(body, 1600), self.actions, spacing=0, margins=(0, 0, 0, 0)))
 
         self.rigd.changed.connect(self.on_view)
         self.tap.frame.connect(self.on_frame)
@@ -460,7 +463,7 @@ class SyncScreen(QWidget):
         if self.busy or not self.isVisible() and recording(self.rigd, v):
             return
         locked = v['state'] == 'running' and all_synced(v['raw'])
-        if hidden and h.res is not None:
+        if hidden:
             if now - max(h.res_at, h.local[0] if h.local else 0.0) < REPROBE_S:
                 return
             if locked:
@@ -546,10 +549,9 @@ class SyncScreen(QWidget):
         failing = [c for c in checks if not c.ok]
         fixable = next((c for c in failing if c.fix and helper.installed()), None)
         c = self.target = fixable or next((c for c in failing if c.cmd), None)
-        missing = missing_lidars(raw, self.settings.streams) if raw else []
-        locked = raw is not None and all_synced(raw) and not missing
-        synced = locked and not down
-        state, title, text = verdict(raw, ptp, failing, c, missing, h.error)
+        missing = missing_lidars(raw, self.settings.streams) if raw is not None else []
+        locked = raw is not None and all_synced(raw) and ready(raw, self.settings.streams, False)
+        state, title, text, subject = verdict(raw, ptp, failing, c, missing, h.error)
         self.head.set(state, title, text)
         what = [f'{c.text}.'] if c and name_of(c) != 'Shared clock (PTP)' else []
         if c and rec and fixable:
@@ -558,6 +560,8 @@ class SyncScreen(QWidget):
             what.append(f'{helper.NOT_INSTALLED}.')
         if self.sub.text() == helper.NO_AUTH:
             what.append(helper.NO_AUTH)
+        if h.later and h.later[0] == v['pid']:
+            what.append(h.later[1])
         self.what.setText(' '.join(what))
         self.what.setVisible(bool(what))
         fixing = bool(fixable and fixable.fix in h.fixing)
@@ -565,7 +569,7 @@ class SyncScreen(QWidget):
         self.fix_btn.setEnabled(not rec and not fixing)
         if fixable and not fixing:
             self.fix_btn.setText(problem(fixable)[1] or 'Fix it')
-        kind = 'outline' if synced else 'primary'  # in sync, Continue is the main button
+        kind = 'outline' if locked and not down else 'primary'  # in sync, Continue is the main button
         for b in (self.fix_btn, self.show_btn):
             if b.objectName() != kind:
                 restyle(b, kind)
@@ -582,10 +586,10 @@ class SyncScreen(QWidget):
         self.fail.setVisible(bool(err))
         self.fail.setText(f'Fix failed: {err}' if err else '')
         self.trace.down = down
-        self.show_checks(r, rec)
-        self.show_bar(raw, rec, locked, down, failing, r)
+        self.show_checks(r, rec, down, subject)
+        self.show_bar(raw, rec, locked, down, failing, r, missing)
 
-    def show_bar(self, raw, rec, locked, down, failing, r):
+    def show_bar(self, raw, rec, locked, down, failing, r, missing):
         synced, n = locked and not down, len(failing) or int(down)
         if n:
             title = 'One thing to fix' if n == 1 else f'{n} things to fix'
@@ -595,21 +599,28 @@ class SyncScreen(QWidget):
             title = "Clocks aren't in sync"
         else:
             title = 'Checking…' if r is None else 'Waiting for the sensors'
+        silent = missing[0] if missing and raw and not n else ''  # not heard from: nothing to compare, not "out of sync"
+        if silent:
+            title = f'Waiting for the {silent}'
+        if self.hist.error and not n and (synced or r is None):
+            title = "The checks couldn't run"
         sub = ('Calibrate is next.' if synced else 'Continue opens once the shared clock runs again.' if down and locked
                else 'Continue opens once the running lidars are in sync.')
+        if silent:
+            sub = 'Continue opens once both lidars are heard from.'
         if rec:
             sub = f'Recording. {OFF_WHILE_RECORDING}' if synced else f'Recording, not in sync. {OFF_WHILE_RECORDING}'
         self.actions.set_text(title, sub)
         self.record_btn.setVisible(not synced)
         self.next_btn.setEnabled(synced)
 
-    def show_checks(self, r, rec):
-        """Every check as a row, the failing ones first; rebuilt only when what they say changed (a rebuild would drop the
+    def show_checks(self, r, rec, down, subject):
+        """Every check as a row: the one the headline is about, then the other failing ones, then the rest; rebuilt only when what they say changed (a rebuild would drop the
         keyboard focus)."""
         h = self.hist
         clocks = (self.hes_row, self.liv_row, self.skew_row)
         shown = (None if r is None else tuple(r['checks']), h.error, helper.installed(), frozenset(h.fixing),
-                 tuple(h.fix_err.items()), rec, tuple(w.state == 'warn' for w in clocks))
+                 tuple(h.fix_err.items()), rec, down, subject, tuple(w.state == 'warn' for w in clocks))
         if shown == self.shown:
             return
         self.shown = shown
@@ -620,16 +631,21 @@ class SyncScreen(QWidget):
             if w not in (*clocks, self.gps_row):
                 w.setParent(None)
                 w.deleteLater()
+        clock = 'Shared clock (PTP)'
         if r is None:
             state, words = ('warn', 'Failed') if h.error else ('none', 'Checking…')
-            rows = [(state, CheckRow(state, 'This computer and the network', words, h.error))]
-            at = 1
+            rows = [('', state, CheckRow(state, 'This computer and the network', words, h.error))]
+            if down:  # known from the local check alone
+                rows.append((clock, 'warn', CheckRow('warn', clock, 'Not running')))
+            at = len(rows)
         else:
-            rows = [('ok' if c.ok else 'warn', self.row(c, rec)) for c in r['checks']]
-            at = next((i + 1 for i, c in enumerate(r['checks']) if name_of(c) == 'Shared clock (PTP)'), 0)
-        rows[at:at] = [(w.state, w) for w in clocks]
-        rows.append(('off', self.gps_row))
-        for _, w in sorted(rows, key=lambda x: x[0] != 'warn'):  # stable: each part keeps its order
+            checks = [system_checks.Check(False, 'PTP not running', c.cmd, c.fix) if down and c.ok and name_of(c) == clock else c
+                      for c in r['checks']]  # the local check is newer than the probe's answer
+            rows = [(name_of(c), 'ok' if c.ok else 'warn', self.row(c, rec)) for c in checks]
+            at = next((i + 1 for i, c in enumerate(checks) if name_of(c) == clock), 0)
+        rows[at:at] = [(name, w.state, w) for name, w in zip(('Hesai', 'Livox', ''), clocks)]
+        rows.append(('', 'off', self.gps_row))
+        for *_, w in sorted(rows, key=lambda x: (not (subject and x[0] == subject), x[1] != 'warn')):  # stable
             self.checks.addWidget(w)
             w.show()
 
@@ -698,8 +714,11 @@ class SyncScreen(QWidget):
                 h.fix_err[c.fix] = str(r.get('detail'))
             elif c.fix[:2] == ('ptp', 'start'):
                 win.ptp.started = True  # we started it, so closing stops it
-            elif c.fix[:2] == ('sysctl', 'wmem'):
-                self.rigd.restart_preview()  # the tap socket asks for its buffer at start; a recording is left alone
+            elif c.fix[:2] == ('sysctl', 'wmem'):  # the tap socket asks for its buffer at start
+                if recording(self.rigd):  # Record was pressed while the fix ran: a restart would cancel it
+                    h.later = (self.rigd.view()['pid'], 'The larger preview buffer applies the next time the sensors start.')
+                else:
+                    self.rigd.restart_preview()
             try:
                 self.show_result(h.res)
                 if self.busy:

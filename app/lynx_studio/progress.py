@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .live.rigd_client import run_cameras, sbg_detected
-from .live.screen import all_synced, elapsed, health, hesai_sync
+from .live.screen import all_synced, elapsed, health, hesai_sync, missing_lidars, ready
 
 WAITING = {'starting': 'Starting…', 'stopping': 'Stopping…'}
 GRACE_S = 10  # a sensor may take this long after rigd starts to send its first data
@@ -50,11 +50,6 @@ def connect(v, grew, settings, now, seen_sbg=False):
     return state, f"{live} of {total} sensor{'' if total == 1 else 's'} live"
 
 
-def locked(raw, streams):
-    """Every selected lidar is heard from and every running one is locked."""
-    return all_synced(raw) and all(raw.get(k) for k, fields in LIDAR_FIELDS.items() if any(s in streams for s, _ in fields))
-
-
 def sync(v, probe, age=0.0, streams=(), down=None):
     """The clocks: locked (with the Hesai's offset when it was measured), PTP not running, or not synced. `age`: seconds
     since `probe` answered; an old answer is not shown as current. `down`: the Sync screen knows ptp4l is not running
@@ -64,8 +59,8 @@ def sync(v, probe, age=0.0, streams=(), down=None):
     if down is None:
         down = bool(stopped) and age <= STALE_PROBE_S
     if down:
-        return 'warn', 'PTP not running'
-    if locked(raw, streams):
+        return 'warn', 'Shared clock not running'
+    if all_synced(raw) and ready(raw, streams, False):
         off = hesai_sync(raw['hesai'])[1] if raw.get('hesai') else None
         if off is None:
             return 'done', 'Clocks synced'
@@ -91,8 +86,9 @@ def record(v, streams, down=False):
         return 'live', 'Stopping…' if v['state'] == 'stopping' else 'Recording'
     if v['state'] != 'running':
         return 'todo', WAITING.get(v['state'], 'Needs sensors')
-    if {'hesai', 'livox_points', 'livox_imu'} & set(streams) and (down or not all_synced(v['raw'])):
-        return 'warn', 'Needs sync'
+    if not ready(v['raw'], streams, down):
+        absent = missing_lidars(v['raw'], streams)
+        return 'warn', f'{absent[0]} not running' if absent and all_synced(v['raw']) and not down else 'Needs sync'
     return 'todo', 'Ready'
 
 

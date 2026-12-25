@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 import rigpy
 
+from lynx_studio import progress
 from lynx_studio.live import screen as S
 from lynx_studio.live.rigd_client import RigdClient, alive, safe_name
 from lynx_studio.main_window import MainWindow
@@ -840,6 +841,22 @@ def test_a_stopped_shared_clock_is_not_ready_to_record(qapp, xdg):
     assert 'ready to record' in w.status.text() and live.bar.sync_line.isHidden()
     w.sync_hist.local = (time.monotonic(), False)
     live.on_view(v)
-    assert 'ready to record' not in w.status.text() and 'PTP not running' in w.status.text()
+    assert 'ready to record' not in w.status.text() and 'shared clock not running' in w.status.text()
     assert not live.bar.sync_line.isHidden()
+    w.close()
+
+
+def test_a_selected_lidar_that_is_not_there_is_not_ready_anywhere(qapp, xdg):
+    w = MainWindow(Settings())
+    live, t = w.stack.widget(0), int(time.time() * 1e9)
+    lidar = {'sync': {'state': 'ptp_locked'}, 'last_rx_ns': t, 'lost': 0, 'connected': True}
+    v = {**w.rigd.view(), 'state': 'running', 'mode': 'preview', 'pid': 1, 'raw': {'t': time.time(), 'hesai': lidar}}
+    live.on_view(v)
+    assert w.status.text().endswith('Livox not running') and 'ready' not in w.status.text()
+    assert progress.record(v, w.settings.streams) == ('warn', 'Livox not running')
+    assert progress.sync(v, None, 0.0, w.settings.streams)[0] == 'warn'
+    assert not S.ready(v['raw'], w.settings.streams, False) and S.ready(v['raw'], ['hesai'], False)
+    assert 'Ready to record' not in live.bar.title.full
+    live.on_view({**v, 'mode': 'record', 'session_dir': None})
+    assert 'Livox not running' in w.status.text() and 'unsynced' not in w.status.text()
     w.close()

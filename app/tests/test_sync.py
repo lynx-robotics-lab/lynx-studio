@@ -262,7 +262,7 @@ def test_reprobes_while_hidden_and_not_synced_for_the_step_tile(qapp, xdg, monke
     wait_until(lambda: not scr.busy)
     assert len(calls) == n + 1 and scr.res['ptp']['running']
     win.refresh_steps()
-    assert win.steps.tiles[3].sub != 'PTP not running'
+    assert win.steps.tiles[3].sub != 'Shared clock not running'
     # synced: no full probe, only the local look at ptp4l (test_hidden_and_locked_only_ptp4l_is_looked_at)
     synced = {'hesai': {'sync': {'state': 'ptp_locked'}}}
     monkeypatch.setattr(win.rigd, 'view', lambda: {'state': 'running', 'mode': 'preview', 'raw': synced})
@@ -345,7 +345,7 @@ def test_headline_is_the_overall_result():
     good, bad = {'hesai': lidar}, {'hesai': {'sync': {'state': 'unsynced'}}}
     assert S.verdict(good, on, [])[:2] == ('ok', 'Clocks are in sync')
     low = sc.Check(False, 'Receive buffer limit 0.2 MB, sensors want 8 MB', 'sudo x', ('sysctl', 'rmem', '1'))
-    state, title, text = S.verdict(good, on, [low], low)
+    state, title, text, _ = S.verdict(good, on, [low], low)
     assert (state, title) == ('warn', 'Clocks are in sync') and 'receive buffer is too small' in text  # never a tick beside it
     assert S.verdict(bad, on, [])[:2] == ('warn', "The sensors' clocks aren't in sync")
     assert S.verdict(good, off, [])[:2] == ('warn', "The shared clock (PTP) isn't running")
@@ -465,7 +465,7 @@ def test_a_stopped_shared_clock_wins_over_locked_lidars_everywhere(qapp, xdg, mo
     assert scr.actions.title.full == 'One thing to fix' and 'Calibrate is next' not in scr.actions.sub.full
     assert not scr.next_btn.isEnabled() and not scr.record_btn.isHidden() and scr.hes_row.state == 'warn'
     assert scr.hist.ptp_down()
-    assert progress.sync(view, scr.res, 0.0, ('hesai',), scr.hist.ptp_down()) == ('warn', 'PTP not running')
+    assert progress.sync(view, scr.res, 0.0, ('hesai',), scr.hist.ptp_down()) == ('warn', 'Shared clock not running')
     assert progress.record(view, ['hesai'], True) == ('warn', 'Needs sync')
     win.close()
 
@@ -512,4 +512,98 @@ def test_a_selected_lidar_that_says_nothing_is_no_tick(qapp, xdg, monkeypatch):
     assert scr.head.state == 'warn' and scr.head.title_l.text() == 'Nothing heard from the Livox yet'
     assert not scr.next_btn.isEnabled() and scr.l_cap.text() == 'Not heard from'
     assert progress.sync(view, scr.res, 0.0, win.settings.streams)[0] == 'warn'
+    win.close()
+
+
+SND = sc.Check(False, 'Tap send buffer limit 0.2 MB, preview wants 8 MB', 'sudo sysctl w', ('sysctl', 'wmem', '1'))
+HES = sc.Check(False, 'Hesai 192.168.1.201 not reachable', 'curl')
+LIV = sc.Check(False, 'Livox 192.168.1.3 not reachable', 'ping')
+SERIAL = sc.Check(False, 'Serial latency ttyUSB0 16 ms', 'echo 1', ('usb', 'latency', 'ttyUSB0', '1'))
+
+
+def test_the_row_the_headline_is_about_comes_first_for_every_mix_of_failures(qapp, xdg, monkeypatch):
+    from itertools import combinations
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    ok = locked(win.rigd.view())
+    lidar, adrift = ok['raw']['hesai'], {'sync': {'state': 'unsynced'}}
+    views = [ok, {**ok, 'raw': {'hesai': adrift, 'livox': adrift}}, {**ok, 'raw': {'hesai': lidar, 'livox': adrift}},
+             {**ok, 'raw': {'hesai': lidar}}]
+    named = {S.problem(c)[0]: S.name_of(c) for c in (ADDRESS, NOPTP, LOW, SND, HES, LIV, SERIAL)}
+    named["The sensors' clocks aren't in sync"] = None  # whichever lidar is off
+    named['Nothing heard from the Livox yet'] = 'Livox clock'
+    every = (ADDRESS, NOPTP, LOW, SND, HES, LIV, SERIAL)
+    for installed in (True, False):
+        for n in range(len(every) + 1):
+            for failing in combinations(every, n):
+                for view in views:
+                    passing = [sc.Check(True, 'PTP running (started by the app)')] if NOPTP not in failing else []
+                    shown(win, scr, monkeypatch, answer([*passing, *failing], NOPTP not in failing), view, installed)
+                    first, title = checks_in_order(scr)[0], scr.head.title_l.text()
+                    where = (installed, [c.text for c in failing], view['raw'], title, first)
+                    if title == 'Clocks are in sync':
+                        if failing:
+                            assert first == S.name_of(scr.target) and S.problem(scr.target)[0][1:] in scr.head.sub_l.text(), where
+                    elif title in named:
+                        if named[title] is None:
+                            assert first in ('Hesai clock', 'Livox clock'), where
+                        else:
+                            assert first == named[title], where
+                    else:
+                        assert title in ('No lidar clocks to check yet',), where
+    win.close()
+
+
+def test_a_preview_buffer_fix_that_lands_while_record_waits_restarts_nothing(qapp, xdg, monkeypatch):
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    jobs, restarts = [], []
+    monkeypatch.setattr(helper, 'run', lambda args, done: jobs.append(done))
+    monkeypatch.setattr(scr.rigd, 'restart_preview', lambda: restarts.append(1))
+    view = locked(win.rigd.view())
+    monkeypatch.setattr(win.rigd, 'view', lambda: view)
+    shown(win, scr, monkeypatch, answer([SND]), view)
+    scr.fix(SND)
+    win.rigd.pending = ('record', 'walk')  # Record pressed while the helper runs
+    jobs.pop()({'ok': True})
+    assert restarts == [] and 'next time the sensors start' in scr.what.text()
+    win.rigd.pending = None
+    scr.fix(SND)
+    jobs.pop()({'ok': True})
+    assert restarts == [1]
+    wait_until(lambda: not scr.busy)
+    monkeypatch.undo()
+    win.close()
+
+
+def test_hidden_locked_and_never_probed_looks_at_ptp4l_only(qapp, xdg, monkeypatch):
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    scr.slow.stop()
+    calls, cmds = [], []
+    monkeypatch.setattr(sc, 'probe', lambda *a: calls.append(1) or answer([]))
+    monkeypatch.setattr(sc, 'sh', lambda cmd, timeout=2.0: cmds.append(cmd[0]) or '')
+    view = locked(win.rigd.view())
+    monkeypatch.setattr(win.rigd, 'view', lambda: view)
+    scr.hist.res, scr.hist.res_at, scr.hist.local = None, 0.0, None
+    scr.refresh()
+    wait_until(lambda: not scr.busy)
+    assert cmds == ['pgrep'] and not calls
+    monkeypatch.undo()
+    win.close()
+
+
+def test_the_bar_says_the_checks_failed_and_a_missing_lidar_is_said_beside_another_failure(qapp, xdg, monkeypatch):
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    shown(win, scr, monkeypatch, None, locked(win.rigd.view()))
+    scr.on_probed((scr.token, OSError('no route')))
+    assert scr.actions.title.full == "The checks couldn't run"
+    view = locked(win.rigd.view())
+    del view['raw']['livox']
+    shown(win, scr, monkeypatch, answer([LOW]), view)
+    assert 'Nothing heard from the Livox yet' in scr.head.sub_l.text() and "aren't in sync" not in scr.head.sub_l.text()
+    shown(win, scr, monkeypatch, answer([]), view)
+    assert scr.actions.title.full == 'Waiting for the Livox' and 'heard from' in scr.actions.sub.full
+    assert sc.check_rcvbuf(212992, None).text == 'Receive buffer limit 0.2 MB, sensors want 8 MB'
     win.close()

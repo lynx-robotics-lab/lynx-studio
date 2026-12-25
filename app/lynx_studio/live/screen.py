@@ -196,14 +196,28 @@ def all_synced(raw):
     return bool(h or l) and (not h or hesai_sync(h)[2]) and (not l or livox_sync(l)[1])
 
 
+def missing_lidars(raw, streams):
+    """The selected lidars rigd's status says nothing about."""
+    selected = [sensor for stream, sensor, *_ in LIDAR_STREAMS if stream in streams]
+    return [sensor.capitalize() for sensor in dict.fromkeys(selected) if not raw.get(sensor)]
+
+
+def ready(raw, streams, down):
+    """The one rule for "ready" (header, step tiles, Sync, Record bar): every selected lidar is heard from and locked, and
+    the shared clock runs (`down`: it does not). True with no lidar selected."""
+    if not any(stream in streams for stream, *_ in LIDAR_STREAMS):
+        return True
+    return not down and not missing_lidars(raw, streams) and all_synced(raw)
+
+
 def sync_warning(raw, streams, down, recording):
     """What is wrong with the clocks of the running lidars, in a sentence ('' when nothing is). `down`: the shared clock
     (ptp4l) has stopped, which the lidars themselves do not report while they are still locked."""
-    if not any(stream in streams for stream, *_ in LIDAR_STREAMS):
+    if ready(raw, streams, down):
         return ''
     if not all_synced(raw):
         return UNSYNCED[recording]
-    return CLOCK_STOPPED[recording] if down else ''
+    return CLOCK_STOPPED[recording] if down else ''  # else a lidar is missing: the bar names it itself
 
 
 def session_saved(session_dir):
@@ -1034,15 +1048,18 @@ class LiveScreen(QWidget):
             text, col = 'Starting sensors…' if state == 'starting' else 'Stopping…', 'off'
         elif v['mode'] == 'record':
             text, col = (f'Recording {hms(elapsed(raw))}' + (', data dropout' if red else '')
-                         + ('' if all_synced(raw) and not self.win.ptp_down() else ', unsynced'), 'rec')
+                         + ''.join(f', {name} not running' for name in missing_lidars(raw, self.settings.streams))
+                         + (', unsynced' if sync_warning(raw, self.settings.streams, self.win.ptp_down(), True) else ''), 'rec')
         else:
             n = (sum(1 for lvl, _ in self.hl.values() if lvl != 'off') + bool((raw.get('sbg') or {}).get('connected'))
                  + sum(1 for z in (raw.get('zed') or {}).values() if z.get('state') == 'running'))
             down = self.win.ptp_down()  # locked lidars drift apart without it: that wins
-            synced = all_synced(raw) and not down
+            ok, absent = ready(raw, self.settings.streams, down), missing_lidars(raw, self.settings.streams)
             live = f"{n} sensor{'' if n == 1 else 's'} live"
-            text = 'Preview, data dropout' if red else f'{live}, clocks in sync, ready to record' if synced else f'{live}, {"PTP not running" if down else "not synced"}'
-            col = 'bad' if red else 'ok' if synced else 'warn'
+            text = 'Preview, data dropout' if red else f'{live}, ' + (
+                'shared clock not running' if down else f'{absent[0]} not running' if absent else 'not synced' if not ok else
+                'clocks in sync, ready to record' if all_synced(raw) else 'ready to record')
+            col = 'bad' if red else 'ok' if ok else 'warn'
         hz = self.last['hz'] if self.last and state == 'running' else {}
         if hz:
             lost = sum((raw.get(k) or {}).get('lost', 0) for k in ('hesai', 'livox'))

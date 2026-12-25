@@ -602,7 +602,7 @@ class DevicesScreen(QWidget):
         self.next_btn = btn('Continue to Sync', 'primary', large=True)
         self.next_btn.clicked.connect(lambda: self.win.go(3))
         self.actions.add(self.sensors_btn, self.next_btn)
-        self.setLayout(V(page(column, 1400), self.actions, spacing=0, margins=(0, 0, 0, 0)))
+        self.setLayout(V(page(column, 1600), self.actions, spacing=0, margins=(0, 0, 0, 0)))
         self.rigd.changed.connect(self.on_view)
         self.on_view(self.rigd.view())
 

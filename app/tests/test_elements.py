@@ -243,11 +243,11 @@ def test_sync_line():
     off = {'ptp': {'running': False}}
     locked = view(hesai=lidar(), livox=lidar(sync='ptp_synced'))
     assert progress.sync(locked, None) == ('done', 'Hesai offset 19\u00a0µs')
-    assert progress.sync(locked, off) == ('warn', 'PTP not running')  # a stopped shared clock wins over locked lidars
+    assert progress.sync(locked, off) == ('warn', 'Shared clock not running')  # a stopped shared clock wins over locked lidars
     assert progress.sync(view(livox=lidar(sync='ptp_synced')), None) == ('done', 'Clocks synced')  # no offset to show
     assert progress.sync(view(hesai=lidar(sync='unsynced')), None) == ('warn', 'Not synced')
     assert progress.sync(view('idle', None), None) == ('todo', 'Waiting')
-    assert progress.sync(view('idle', None), off) == ('warn', 'PTP not running')
+    assert progress.sync(view('idle', None), off) == ('warn', 'Shared clock not running')
     old = progress.STALE_PROBE_S + 1
     assert progress.sync(view('idle', None), off, old) == ('warn', 'Not synced')  # an old answer is not the present
 
@@ -266,7 +266,8 @@ def test_record_line():
     assert progress.record(view(mode='record'), streams) == ('live', 'Recording')
     assert progress.record(view('idle', None), streams) == ('todo', 'Needs sensors')
     assert progress.record(view(hesai=lidar(sync='unsynced')), streams) == ('warn', 'Needs sync')
-    assert progress.record(view(hesai=lidar()), streams) == ('todo', 'Ready')
+    assert progress.record(view(hesai=lidar(), livox=lidar(sync='ptp_synced')), streams) == ('todo', 'Ready')
+    assert progress.record(view(hesai=lidar()), streams) == ('warn', 'Livox not running')  # selected, and not there
     assert progress.record(view(hesai=lidar(sync='unsynced')), ['sbg']) == ('todo', 'Ready')  # no lidar stream chosen
 
 
