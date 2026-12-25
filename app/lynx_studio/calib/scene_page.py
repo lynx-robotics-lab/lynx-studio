@@ -22,6 +22,7 @@ from ..widgets import H, L, V, div, panel, scrolled, steps, toggles
 from ..zed import shm
 from . import board, camlidar_flow as CF, engine, scene
 from .engine import apply, plain_error, to_T
+from .parts import CamImage
 
 SNAPS = 3  # depth snapshots per view, median-combined
 SNAP_TIMEOUT_S = 8.0
@@ -70,7 +71,6 @@ class ScenePage(QWidget):
 
     def __init__(self, win):
         super().__init__()
-        from .screen import CamImage  # screen imports this module
         self.win, self.tap, self.settings = win, win.tap, win.settings
         st = self.st = win.scene_state = getattr(win, 'scene_state', None) or SceneState()
         self.pool = QThreadPool(self)
