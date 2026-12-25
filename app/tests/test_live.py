@@ -982,10 +982,10 @@ def test_a_current_fault_outranks_a_remembered_one_in_the_headline(qapp, win, mo
     at(1, 3, 0)  # camera 77 dropped frames: remembered for the run
     assert scr.card.title.full == 'A camera dropped frames'
     at(2, 3, 0, second=None)  # camera 88 is not running now: that is the headline
-    assert scr.card.title.full == 'Camera 2 is not running'
+    assert scr.card.title.full == 'Camera 88 is not running'
     assert scr.card.rows['cam77'].value.text() == 'Dropped frames'  # still said on its row
     at(3, 3, 2, second=None)  # link errors on the GPS, noted too
-    assert scr.card.title.full == 'Camera 2 is not running'
+    assert scr.card.title.full == 'Camera 88 is not running'
 
 
 @pytest.mark.parametrize('cam', [True, False])
