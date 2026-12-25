@@ -50,19 +50,27 @@ def connect(v, grew, settings, now, seen_sbg=False):
     return state, f"{live} of {total} sensor{'' if total == 1 else 's'} live"
 
 
-def sync(v, probe, age=0.0):
+def locked(raw, streams):
+    """Every selected lidar is heard from and every running one is locked."""
+    return all_synced(raw) and all(raw.get(k) for k, fields in LIDAR_FIELDS.items() if any(s in streams for s, _ in fields))
+
+
+def sync(v, probe, age=0.0, streams=(), down=None):
     """The clocks: locked (with the Hesai's offset when it was measured), PTP not running, or not synced. `age`: seconds
-    since `probe` answered; an old answer is not shown as current."""
+    since `probe` answered; an old answer is not shown as current. `down`: the Sync screen knows ptp4l is not running
+    now (None: go by `probe`); that wins over locked lidars."""
     raw = v['raw'] if v['state'] == 'running' else {}
-    if all_synced(raw):
+    stopped = probe and probe['ptp'] and not probe['ptp']['running']
+    if down is None:
+        down = bool(stopped) and age <= STALE_PROBE_S
+    if down:
+        return 'warn', 'PTP not running'
+    if locked(raw, streams):
         off = hesai_sync(raw['hesai'])[1] if raw.get('hesai') else None
         if off is None:
             return 'done', 'Clocks synced'
         return 'done', f'Hesai offset {abs(off):.{0 if abs(off) >= 10 else 1}f}\u00a0µs'
-    down = probe and probe['ptp'] and not probe['ptp']['running']
-    if down and age <= STALE_PROBE_S:
-        return 'warn', 'PTP not running'
-    return ('warn', 'Not synced') if down or raw.get('hesai') or raw.get('livox') else ('todo', 'Waiting')
+    return ('warn', 'Not synced') if stopped or raw.get('hesai') or raw.get('livox') else ('todo', 'Waiting')
 
 
 def calibrate(cal, now):
@@ -77,13 +85,13 @@ def calibrate(cal, now):
     return 'done', 'Done today' if days <= 0 else 'Done yesterday' if days == 1 else f'Done {days}\u00a0days ago'
 
 
-def record(v, streams):
+def record(v, streams, down=False):
     """Recording, or whether a recording made now would be synced (the Live screen's own rule)."""
     if v['mode'] == 'record':
         return 'live', 'Stopping…' if v['state'] == 'stopping' else 'Recording'
     if v['state'] != 'running':
         return 'todo', WAITING.get(v['state'], 'Needs sensors')
-    if {'hesai', 'livox_points', 'livox_imu'} & set(streams) and not all_synced(v['raw']):
+    if {'hesai', 'livox_points', 'livox_imu'} & set(streams) and (down or not all_synced(v['raw'])):
         return 'warn', 'Needs sync'
     return 'todo', 'Ready'
 

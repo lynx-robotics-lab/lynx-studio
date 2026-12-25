@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from PySide6.QtWidgets import QApplication
 
 from lynx_studio import progress
+from lynx_studio.system import helper
 from lynx_studio import system_checks as sc
 from lynx_studio.main_window import MainWindow
 from lynx_studio.settings import Settings
@@ -262,12 +263,13 @@ def test_reprobes_while_hidden_and_not_synced_for_the_step_tile(qapp, xdg, monke
     assert len(calls) == n + 1 and scr.res['ptp']['running']
     win.refresh_steps()
     assert win.steps.tiles[3].sub != 'PTP not running'
-    # synced: the tile reads rigd's status, so nothing is probed
+    # synced: no full probe, only the local look at ptp4l (test_hidden_and_locked_only_ptp4l_is_looked_at)
     synced = {'hesai': {'sync': {'state': 'ptp_locked'}}}
     monkeypatch.setattr(win.rigd, 'view', lambda: {'state': 'running', 'mode': 'preview', 'raw': synced})
     scr.hist.res_at -= S.REPROBE_S
     scr.refresh()
-    assert not scr.busy
+    wait_until(lambda: not scr.busy)
+    assert len(calls) == n + 1
     monkeypatch.undo()
     assert scr.slow.isActive()
     win.close()
@@ -342,8 +344,9 @@ def test_headline_is_the_overall_result():
     lidar = {'sync': {'state': 'ptp_locked'}}
     good, bad = {'hesai': lidar}, {'hesai': {'sync': {'state': 'unsynced'}}}
     assert S.verdict(good, on, [])[:2] == ('ok', 'Clocks are in sync')
-    state, title, text = S.verdict(good, on, ['buffer'])
-    assert (state, title) == ('warn', 'Clocks are in sync') and 'attention' in text  # never a tick beside a failure
+    low = sc.Check(False, 'Receive buffer limit 0.2 MB, sensors want 8 MB', 'sudo x', ('sysctl', 'rmem', '1'))
+    state, title, text = S.verdict(good, on, [low], low)
+    assert (state, title) == ('warn', 'Clocks are in sync') and 'receive buffer is too small' in text  # never a tick beside it
     assert S.verdict(bad, on, [])[:2] == ('warn', "The sensors' clocks aren't in sync")
     assert S.verdict(good, off, [])[:2] == ('warn', "The shared clock (PTP) isn't running")
     assert S.verdict(None, off, [])[1] == "The shared clock (PTP) isn't running"
@@ -377,7 +380,7 @@ def test_bar_main_button_and_an_old_answer(qapp, xdg, monkeypatch):
     scr.hist.res = {'checks': [sc.Check(True, 'Receive buffer 32 MB')], 'ptp': {'running': False, 'nic': 'x'}}
     scr.render()
     assert scr.sub.text() == 'Checking PTP…' and 'Receive buffer' not in [w.text() for w in scr.side.findChildren(S.QLabel)]
-    assert scr.head.title_l.text() == 'Clocks are in sync'  # rigd's own status is current
+    assert scr.head.title_l.text() == 'The lidar clocks are locked' and scr.head.state == 'none'  # no tick on an old answer
     win.close()
 
 
@@ -389,3 +392,124 @@ def test_trace_says_so_while_there_is_no_measurement(qapp):
     assert w.points() == [] and not w.grab().isNull()
     trace.append((time.monotonic(), 1.5))
     assert len(w.points()) == 1 and not w.grab().isNull()
+
+
+def answer(checks, running=True):
+    return {'checks': checks, 'ptp': {'running': running, 'nic': 'enp5s0', 'software': False, 'role': None, 'by_app': False}}
+
+
+def shown(win, scr, monkeypatch, res, view=None, installed=True):
+    """`scr` as it looks with the probe answer `res` and rigd's `view`; no more real probes."""
+    scr.slow.stop()
+    scr.sec.stop()
+    monkeypatch.setattr(helper, 'installed', lambda: installed)
+    monkeypatch.setattr(helper, 'in_group', lambda name=None: True)
+    scr.hist.res, scr.hist.res_at, scr.hist.local, scr.hist.error = res, time.monotonic(), None, ''
+    scr.on_view(view or win.rigd.view())
+
+
+ADDRESS = sc.Check(False, 'Rig address 192.168.1.100 not on any interface', 'sudo ip addr add', ('net', 'ensure', 'x', 'y'))
+NOPTP = sc.Check(False, 'PTP not running', 'sudo ptp4l -i enp5s0 -m -S', ('ptp', 'start', 'enp5s0'))
+LOW = sc.Check(False, 'Receive buffer limit 0.2 MB, sensors want 8 MB', 'sudo sysctl', ('sysctl', 'rmem', '1'))
+
+
+def checks_in_order(scr):
+    return [r.accessibleName().split(',')[0] for w in (scr.checks.itemAt(i).widget() for i in range(scr.checks.count()))
+            for r in [w if isinstance(w, S.CheckRow) else w.findChild(S.CheckRow)]]
+
+
+def test_the_headline_names_the_check_the_button_fixes_and_failing_checks_come_first(qapp, xdg, monkeypatch):
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    good = sc.Check(True, 'PTP running (started by the app)')
+    shown(win, scr, monkeypatch, answer([ADDRESS, NOPTP, LOW], running=False))
+    assert scr.head.title_l.text() == "This computer isn't on the lidar network"
+    assert scr.fix_btn.text() == 'Fix the network address' and "PTP) isn't running either" in scr.head.sub_l.text()
+    shown(win, scr, monkeypatch, answer([NOPTP, LOW], running=False))
+    assert (scr.head.title_l.text(), scr.fix_btn.text()) == ("The shared clock (PTP) isn't running", 'Start the shared clock')
+    shown(win, scr, monkeypatch, answer([good, LOW]), locked(win.rigd.view()))
+    assert scr.head.title_l.text() == 'Clocks are in sync' and scr.fix_btn.text() == 'Raise the receive buffer'
+    assert scr.fix_btn.objectName() == 'outline' and scr.next_btn.objectName() == 'primary'  # one main button
+    assert checks_in_order(scr)[:2] == ['Receive buffer', 'Shared clock (PTP)']
+    shown(win, scr, monkeypatch, answer([good, LOW]))
+    assert scr.fix_btn.objectName() == 'primary' and checks_in_order(scr)[0] == 'Receive buffer'
+    row = next(r for r in scr.side.findChildren(S.Head) if r.accessibleName().startswith('Receive buffer'))
+    assert 'Opens details, now closed' in row.accessibleName()
+    row.click()
+    assert 'now open' in row.accessibleName()
+    ptp_row = next(r for r in scr.side.findChildren(S.Head) if r.accessibleName().startswith('Shared clock'))
+    assert ptp_row.parentWidget().isAncestorOf(scr.ptp_facts)  # the PTP facts live in the Shared clock row
+    win.close()
+
+
+def test_the_trace_breaks_where_nothing_was_measured(qapp):
+    from collections import deque
+    now = time.monotonic()
+    trace = deque([(now - 100, 1.0), (now - 99, 2.0), (now - 60, 1.0), (now - 30, 0.0), (now - 29, 1.0)])
+    w = S.OffsetTrace(trace)
+    w.resize(600, 180)
+    assert [len(r) for r in w.segments()] == [2, 1, 2]
+    assert w.stopped_at() is None
+    w.down = True
+    assert 28 < w.stopped_at() < 31 and not w.grab().isNull()
+    trace.append((now, 1.0))  # still measuring: nothing ended
+    assert w.stopped_at() is None
+
+
+def test_a_stopped_shared_clock_wins_over_locked_lidars_everywhere(qapp, xdg, monkeypatch):
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    view = locked(win.rigd.view())
+    shown(win, scr, monkeypatch, answer([NOPTP], running=False), view)
+    assert scr.head.title_l.text() == "The shared clock (PTP) isn't running" and scr.head.state == 'warn'
+    assert scr.actions.title.full == 'One thing to fix' and 'Calibrate is next' not in scr.actions.sub.full
+    assert not scr.next_btn.isEnabled() and not scr.record_btn.isHidden() and scr.hes_row.state == 'warn'
+    assert scr.hist.ptp_down()
+    assert progress.sync(view, scr.res, 0.0, ('hesai',), scr.hist.ptp_down()) == ('warn', 'PTP not running')
+    assert progress.record(view, ['hesai'], True) == ('warn', 'Needs sync')
+    win.close()
+
+
+def test_hidden_and_locked_only_ptp4l_is_looked_at(qapp, xdg, monkeypatch):
+    calls = []
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    scr.slow.stop()
+    monkeypatch.setattr(sc, 'probe', lambda *a: calls.append('probe') or answer([]))
+    cmds = []
+    monkeypatch.setattr(sc, 'sh', lambda cmd, timeout=2.0: cmds.append(cmd[0]) or '')
+    view = locked(win.rigd.view())
+    monkeypatch.setattr(win.rigd, 'view', lambda: view)
+    scr.hist.res_at -= S.REPROBE_S + 1
+    scr.refresh()
+    wait_until(lambda: not scr.busy)
+    assert cmds == ['pgrep'] and not calls and scr.hist.ptp_down()
+    view.update(mode='record')
+    scr.hist.local = None
+    scr.refresh()
+    assert not scr.busy and cmds == ['pgrep']  # never beside a recording
+    monkeypatch.undo()  # closing a window that records would ask
+    win.close()
+
+
+def test_no_tick_before_an_answer_and_a_failed_probe_is_said(qapp, xdg, monkeypatch):
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    shown(win, scr, monkeypatch, None, locked(win.rigd.view()))
+    assert scr.head.state == 'none' and scr.head.title_l.text() == 'The lidar clocks are locked'
+    scr.on_probed((scr.token, OSError('no route')))
+    assert scr.head.state == 'warn' and 'no route' in scr.head.sub_l.text()
+    assert any('Failed' in r.accessibleName() for r in scr.side.findChildren(S.CheckRow))
+    win.close()
+
+
+def test_a_selected_lidar_that_says_nothing_is_no_tick(qapp, xdg, monkeypatch):
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    view = locked(win.rigd.view())
+    del view['raw']['livox']
+    shown(win, scr, monkeypatch, answer([]), view)
+    assert scr.head.state == 'warn' and scr.head.title_l.text() == 'Nothing heard from the Livox yet'
+    assert not scr.next_btn.isEnabled() and scr.l_cap.text() == 'Not heard from'
+    assert progress.sync(view, scr.res, 0.0, win.settings.streams)[0] == 'warn'
+    win.close()

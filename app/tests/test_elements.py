@@ -241,7 +241,9 @@ def test_connect_leaves_out_an_sbg_this_rig_does_not_have(monkeypatch, tmp_path)
 
 def test_sync_line():
     off = {'ptp': {'running': False}}
-    assert progress.sync(view(hesai=lidar(), livox=lidar(sync='ptp_synced')), off) == ('done', 'Hesai offset 19\u00a0µs')
+    locked = view(hesai=lidar(), livox=lidar(sync='ptp_synced'))
+    assert progress.sync(locked, None) == ('done', 'Hesai offset 19\u00a0µs')
+    assert progress.sync(locked, off) == ('warn', 'PTP not running')  # a stopped shared clock wins over locked lidars
     assert progress.sync(view(livox=lidar(sync='ptp_synced')), None) == ('done', 'Clocks synced')  # no offset to show
     assert progress.sync(view(hesai=lidar(sync='unsynced')), None) == ('warn', 'Not synced')
     assert progress.sync(view('idle', None), None) == ('todo', 'Waiting')
