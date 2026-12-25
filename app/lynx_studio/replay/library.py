@@ -1,26 +1,55 @@
-"""Recording library: scans the recordings root in a worker, reading only each folder's `session.json`."""
+"""Recording library: scans the recordings root in a worker, reading only each folder's `session.json`. The list on the
+Review screen's right: name, date, length, size and the clock state in words."""
 import json
+import re
 from datetime import datetime, timedelta, timezone
+from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QThreadPool, Signal
-from PySide6.QtWidgets import QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QWidget
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QThreadPool, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import QFileDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QWidget
 
+from ..elements import STATES, btn
+from ..icons import icon
 from ..theme import T
-from ..widgets import H, L, V, ibtn
+from ..widgets import ElidedLabel, H, L, V, tabular
 from .player import ptp_band, submit
 
-STREAM_LABELS = {'hesai': 'HESAI', 'livox_points': 'LIVOX', 'livox_imu': 'IMU'}
+STREAM_LABELS = {'hesai': 'Hesai', 'livox_points': 'Livox', 'livox_imu': 'IMU'}
 SYNCED = ('ptp_synced', 'ptp_locked')
+NB = '\u00a0'
+# per `sync_badge` code: (state, what the code proves, in words). The sync states are each sensor's last, so nothing
+# here claims more than how the recording ended; a sensor that reported nothing is not said to be out of sync.
+WORDS = {'PTP': ('ok', 'Clocks matched at the end'), 'PTP (GAPS)': ('warn', 'Clocks matched part of the time'),
+         'PARTIAL SYNC': ('warn', 'Only some sensors reported being in sync'),
+         'NO SYNC': ('warn', 'No sensor reported being in sync'), 'UNFINISHED': ('warn', "Recording didn't finish"),
+         'DAMAGED': ('warn', "Can't be read"), 'IMPORTED': ('info', 'Imported'), 'RECORDING': ('info', 'Recording now')}
 
 
 def _utc(s):
     return datetime.fromisoformat(s.replace('Z', '+00:00')) if s else None
 
 
-def _clock(sec):
-    sec = int(sec)
-    return f'{sec // 3600}:{sec // 60 % 60:02d}:{sec % 60:02d}' if sec >= 3600 else f'{sec // 60:02d}:{sec % 60:02d}'
+def friendly_name(name):
+    """A recording's name for people, as Lynx Forge writes it: no leading time stamp, underscores as spaces."""
+    return re.sub(r'^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_?', '', name).replace('_', ' ').strip() or name
+
+
+def clock(seconds):
+    """'0:07', '11:57', '1:05:00': a place in a recording."""
+    h, rest = divmod(int(seconds), 3600)
+    m, s = divmod(rest, 60)
+    return f'{h}:{m:02d}:{s:02d}' if h else f'{m}:{s:02d}'
+
+
+def length(seconds):
+    """'11 min 57 s', '30 min', '20 s', '1 h 5 min', with no line break between a number and its unit."""
+    h, rest = divmod(int(seconds), 3600)
+    m, s = divmod(rest, 60)
+    if h:
+        return f'{h}{NB}h {m}{NB}min'
+    return (f'{m}{NB}min {s}{NB}s' if s else f'{m}{NB}min') if m else f'{s}{NB}s'
 
 
 def sync_badge(meta):
@@ -46,29 +75,29 @@ def describe(folder, now=None):
         return _describe(folder, meta, now)
     except (OSError, ValueError, TypeError, AttributeError):
         name = Path(folder).name
-        return {'path': str(folder), 'name': name, 'date': '—', 'duration': '—', 'size': '—',
-                'badge': ('DAMAGED', 'warn'), 'streams': [], 'sort': name}
+        return {'path': str(folder), 'name': friendly_name(name), 'date': 'Unknown', 'duration': 'Unknown',
+                'size': 'Unknown', 'badge': ('DAMAGED', 'warn'), 'streams': [], 'sort': name}
 
 
 def _describe(folder, meta, now):
-    # UTC, like the folder names and the Replay HUD: one clock for one recording
+    # UTC, like the folder names and the time on the Review screen: one clock for one recording
     start, end = _utc(meta.get('created_utc')), _utc(meta.get('ended_utc'))
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     if start:
         start = start.astimezone(timezone.utc)
-        day = {now.date(): 'TODAY', (now - timedelta(days=1)).date(): 'YESTERDAY'}.get(start.date(),
-                                                                                       start.strftime('%d %b %Y').upper())
-        date = f"{day} {start.strftime('%H:%M')} UTC"
+        day = {now.date(): 'Today', (now - timedelta(days=1)).date(): 'Yesterday'}.get(
+            start.date(), f'{start.day} {start:%b %Y}')
+        date = f"{day} {start:%H:%M} UTC"
     else:
-        date = '—'
+        date = 'Unknown'
     streams = meta.get('streams') or {}
     size = sum(int(s.get('bytes') or 0) for s in streams.values() if isinstance(s, dict))
-    size_s = f'{size / 1e9:.1f} GB' if size >= 1e9 else f'{size / 1e6:.0f} MB'
+    size_s = f'{size / 1e9:.1f}{NB}GB' if size >= 1e9 else f'{size / 1e6:.0f}{NB}MB'
     badge = sync_badge(meta)
     if badge[0] == 'PTP' and lock_lost(folder):
         badge = ('PTP (GAPS)', 'warn')
-    return {'path': str(folder), 'name': str(meta.get('name') or Path(folder).name), 'date': date,
-            'duration': _clock((end - start).total_seconds()) if start and end else '—', 'size': size_s,
+    return {'path': str(folder), 'name': friendly_name(str(meta.get('name') or Path(folder).name)), 'date': date,
+            'duration': length((end - start).total_seconds()) if start and end else 'Unknown', 'size': size_s,
             'badge': badge, 'streams': [v for k, v in STREAM_LABELS.items() if k in streams],
             'sort': meta.get('created_utc') or ''}
 
@@ -96,8 +125,41 @@ def scan(root):
     return sorted(rows, key=lambda r: r['sort'], reverse=True)
 
 
+class Row(QWidget):
+    """One recording in the list. `code`: its `sync_badge` code, or 'RECORDING'."""
+
+    def __init__(self, r, code):
+        super().__init__()
+        self.ring = False  # the list's keyboard cursor is here
+        state, self.words = WORDS[code]
+        self.name, self.meta = ElidedLabel('strong', Qt.ElideRight), tabular(ElidedLabel('meta', Qt.ElideRight))
+        self.name.set_full(r['name'])
+        facts = [x for x in (r['date'], r['duration'], r['size']) if x != 'Unknown']
+        self.meta.set_full(', '.join(facts) or 'Date and length unknown')
+        name, tok, _ = STATES[state]
+        mark = QLabel()
+        mark.setPixmap(icon(name, T[tok], 14).pixmap(14, 14))
+        self.status = ElidedLabel('meta', Qt.ElideRight)
+        self.status.setStyleSheet(f'color: {T[tok]};')
+        self.status.set_full(self.words)
+        line = H(mark, self.status, spacing=6)
+        line.setStretch(1, 1)
+        self.setLayout(V(self.name, self.meta, line, spacing=2, margins=(14, 10, 14, 10)))
+        tip = [f"Folder: {Path(r['path']).name}", f"Recorded: {', '.join(r['streams']) or 'no lidar or IMU data'}"]
+        self.setToolTip('\n'.join(tip))
+        self.setAccessibleName(', '.join([r['name'], *facts, self.words]))
+
+    def paintEvent(self, e):
+        if self.ring:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(QColor(T['acc_line']), 2))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 12, 12)
+            p.end()
+
+
 class Library(QWidget):
-    """Title with an open-folder button, a search box and the recording list. Emits `openRequested(path)`."""
+    """A search box, "Choose folder" and the recording list. Emits `openRequested(path)`."""
     openRequested = Signal(str)
     rootChanged = Signal(str)
     _scanned = Signal(object)
@@ -105,32 +167,72 @@ class Library(QWidget):
     def __init__(self, root):
         super().__init__()
         self.root, self.rows, self.current = root, [], None
+        self.recording = None  # the folder rigd is recording into now
         self.ready = False  # the first scan has answered
-        self.busy_lbl = L('', 'status')
-        folder = ibtn('folder', 'Open folder')
-        folder.clicked.connect(self.pick_folder)
+        self.busy_lbl = L('', 'meta')
+        self.busy_lbl.hide()
+        self.choose = btn('Choose folder', 'quiet')
+        self.choose.clicked.connect(self.pick_folder)
         self.search = QLineEdit()
         self.search.setPlaceholderText('Search recordings')
+        self.search.setAccessibleName('Search recordings')
+        self.search.addAction(icon('search', T['fg3'], 16), QLineEdit.LeadingPosition)
         self.search.textChanged.connect(self.filter)
         self.list = QListWidget()
+        self.list.setFocusPolicy(Qt.TabFocus)
+        self.list.setAccessibleName('Recordings')
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
         # the highlight marks the open recording only: clicks and arrow keys don't move it (select() sets it)
         self.list.setSelectionMode(QListWidget.NoSelection)
         self.list.itemClicked.connect(self._clicked)
-        self.empty = L('NO RECORDINGS FOUND', 'meta')
+        self.list.currentItemChanged.connect(lambda *_: self._ring())
+        self.list.installEventFilter(self)
+        self.empty = L('', 'muted', wrap=True)
+        self.empty.setAlignment(Qt.AlignTop)
         self.empty.hide()
-        lay = V(H(L('Recordings', 'h'), None, self.busy_lbl, folder), self.search, self.list, self.empty, spacing=12,
-                margins=(0, 0, 0, 0))
+        top = H(self.search, self.choose, spacing=4)
+        top.setStretch(0, 1)
+        lay = V(top, self.busy_lbl, self.list, self.empty, spacing=8, margins=(0, 0, 0, 0))
+        lay.setStretch(2, 1)
+        lay.addStretch(0)
         self.setLayout(lay)
+        self._show_root()
         self._scanned.connect(self._on_scanned)
         self.rescan()
+
+    def _show_root(self):
+        self.choose.setToolTip(f'Listing {self.root}\nChoose another folder of recordings, or open one recording folder')
 
     def _clicked(self, it):
         if it.data(256) != self.current:  # the open recording: keep the operator's place
             self.openRequested.emit(it.data(256))
 
+    def activate_current(self):
+        """Enter on the focused list: open the row the keyboard cursor is on."""
+        it = self.list.currentItem()
+        if it is not None and not it.isHidden() and self.list.isEnabled():
+            self._clicked(it)
+
+    def eventFilter(self, obj, e):
+        if obj is self.list and e.type() in (QEvent.FocusIn, QEvent.FocusOut):
+            self._ring(e.type() == QEvent.FocusIn)
+        return False
+
+    def _ring(self, focus=None):
+        focus = self.list.hasFocus() if focus is None else focus
+        if focus and self.list.currentRow() < 0 and self.list.count():
+            self.list.setCurrentRow(max(0, self.marked()))
+        for i in range(self.list.count()):
+            w = self.list.itemWidget(self.list.item(i))
+            if w is not None:
+                w.ring = focus and i == self.list.currentRow()
+                w.update()
+
     def rescan(self, root=None):
         if root and root != self.root:
             self.root = root
+            self._show_root()
             self.rootChanged.emit(root)
         submit(QThreadPool.globalInstance(), self._scanned, self.root, scan, self.root)
 
@@ -139,27 +241,37 @@ class Library(QWidget):
         if root != self.root:
             return
         self.rows, self.ready = [] if isinstance(rows, Exception) else rows, True
+        self._fill()
+
+    def set_recording(self, path):
+        """The folder being recorded into (None: none): it is not an unfinished recording."""
+        if path != self.recording:
+            self.recording = path
+            self._fill()
+
+    def _fill(self):
         self.list.clear()
         for r in self.rows:
             it = QListWidgetItem()
             it.setData(256, r['path'])  # Qt.UserRole
-            badge, col = r['badge']
-            w = QWidget()
-            w.setLayout(V(H(L(r['name'], 'h'), None, L(badge, 'meta', color=T[col])),
-                          L(f"{r['date']}   ·   {r['duration']}   ·   {r['size']}", 'meta'),
-                          L('   ·   '.join(r['streams']) or 'NO STREAMS', 'meta'),
-                          spacing=4, margins=(16, 12, 14, 12)))
-            it.setSizeHint(QSize(280, 80))
+            w = Row(r, 'RECORDING' if r['path'] == self.recording else r['badge'][0])
+            it.setSizeHint(QSize(0, w.sizeHint().height()))
             self.list.addItem(it)
             self.list.setItemWidget(it, w)
-        self.empty.setVisible(not self.rows)
         self.filter(self.search.text())
         self.select(self.current)
+        self._ring()
 
     def filter(self, text):
-        text = text.strip().lower()
+        query = text.strip().lower()
         for i, r in enumerate(self.rows):
-            self.list.item(i).setHidden(bool(text) and text not in r['name'].lower())
+            self.list.item(i).setHidden(bool(query) and query not in r['name'].lower())
+        none = all(self.list.item(i).isHidden() for i in range(self.list.count()))
+        self.empty.setText('' if not none else 'Looking for recordings…' if not self.ready else
+                           f'No recording matches \u201c{escape(text.strip(), quote=False)}\u201d.' if self.rows else
+                           'No recordings found in this folder. Record one, or choose a folder that has some.')
+        self.empty.setVisible(none)
+        self.list.setVisible(not none)
 
     def select(self, path):
         """Mark `path` as the open recording (no signal)."""
@@ -169,13 +281,15 @@ class Library(QWidget):
             if r['path'] == path:
                 sm = self.list.selectionModel()  # item.setSelected() is a no-op under NoSelection
                 sm.select(self.list.model().index(i, 0), sm.SelectionFlag.Select)
+                self.list.scrollToItem(self.list.item(i))
 
     def marked(self):
         """Row index of the open recording, or -1."""
         return next((i for i in range(self.list.count()) if self.list.item(i).isSelected()), -1)
 
     def set_busy(self, busy):
-        self.busy_lbl.setText('OPENING…' if busy else '')
+        self.busy_lbl.setText('Opening…' if busy else '')
+        self.busy_lbl.setVisible(busy)
         self.list.setEnabled(not busy)
 
     def pick_folder(self):

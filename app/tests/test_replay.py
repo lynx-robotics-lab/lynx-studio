@@ -64,8 +64,8 @@ def step(qapp, pl, d, mode):
 # ---------------------------------------------------------------- library
 def test_library_lists_fixture(qapp, win, mini_session):
     r = library.describe(mini_session)
-    assert (r['name'], r['badge'], r['streams']) == ('mini', ('IMPORTED', 'fg3'), ['HESAI', 'LIVOX', 'IMU'])
-    assert r['duration'] == '00:02' and r['size'] == '4 MB'
+    assert (r['name'], r['badge'], r['streams']) == ('mini', ('IMPORTED', 'fg3'), ['Hesai', 'Livox', 'IMU'])
+    assert r['duration'] == '2\u00a0s' and r['size'] == '4\u00a0MB'
     lib = screen(win).library
     wait_until(qapp, lambda: lib.list.count() > 0)
     assert [x['path'] for x in lib.rows] == [str(mini_session)]
@@ -100,7 +100,7 @@ def test_library_opens_in_worker(qapp, win, mini_session, monkeypatch):
     lib, pl = screen(win).library, win.replay_player
     wait_until(qapp, lambda: lib.list.count() > 0)
     lib.list.itemClicked.emit(lib.list.item(0))
-    assert pl.busy and not lib.list.isEnabled() and lib.busy_lbl.text() == 'OPENING…'  # returned before the open finished
+    assert pl.busy and not lib.list.isEnabled() and lib.busy_lbl.text() == 'Opening…'  # returned before the open finished
     wait_until(qapp, lambda: pl.ix is not None)
     assert seen and seen[0] is not threading.main_thread()
     assert not pl.busy and lib.list.isEnabled() and lib.busy_lbl.text() == ''
@@ -184,8 +184,8 @@ def test_timeline_shows_gap(qapp, win, mini_session_gap, monkeypatch):
     tl.resize(1200, tl.height())
     img = tl.grab().toImage()
     x = int(tl.x((a + b) / 2))
-    assert img.pixelColor(x, 32) == QColor(theme.T['warn'])  # the LIVOX lane at the gap
-    assert img.pixelColor(x, 16) != QColor(theme.T['warn'])  # Hesai has no gap
+    assert img.pixelColor(x, tl.lane_y('livox_points')) == QColor(theme.T['bad'])  # the Livox strip at the gap
+    assert img.pixelColor(x, tl.lane_y('hesai')) != QColor(theme.T['bad'])  # Hesai has no gap
     # the IMU strip leaves the gap empty (no trace bridging it) and says so while the playhead is inside it
     t_gap = pl.ix.t0 + 1_500_000_000
     pl.seek_host(t_gap)
@@ -611,7 +611,7 @@ def test_library_dates_in_utc_and_ptp_gaps(tmp_path, mini_session):
                 sensors=[{'settings': {'final_status': {'sync': {'state': 'ptp_locked'}}}}])
     (d / 'session.json').write_text(json.dumps(meta))
     now = datetime(2026, 11, 26, 1, 0, tzinfo=timezone.utc).astimezone()  # local zone, whatever it is
-    assert library.describe(d, now)['date'] == 'YESTERDAY 23:30 UTC'
+    assert library.describe(d, now)['date'] == 'Yesterday 23:30 UTC'
     assert library.describe(d)['badge'][0] == 'PTP'  # no events
     st = lambda t, s: {'event': 'ptp_status', 'host_rx_ns': t, 'sensor': 'hesai', 'state': s, 'offset_ns': 10}
     (d / 'events.jsonl').write_text(''.join(json.dumps(e) + '\n' for e in (st(1, None), st(2, 'Locked'))) + '{"cut')
@@ -641,3 +641,60 @@ def test_open_marker_ignores_arrow_keys_and_rescans_on_show(qapp, win, mini_sess
     win.go(0)
     win.go(1)
     wait_until(qapp, lambda: lib.list.count() == 3)
+
+
+def copy_of(mini_session, folder, **meta):
+    """A copy of the fixture at `folder` with `meta` over its session.json (None drops a key)."""
+    shutil.copytree(mini_session, folder)
+    m = {**json.loads((mini_session / 'session.json').read_text()), **meta}
+    (folder / 'session.json').write_text(json.dumps({k: v for k, v in m.items() if v is not None}))
+    return folder
+
+
+def test_rows_say_the_clock_state_in_words(qapp, win, mini_session, tmp_path):
+    root = tmp_path / 'root'
+    ok = [{'settings': {'final_status': {'sync': {'state': 'ptp_locked'}}}}]
+    off = [{'settings': {'final_status': {'sync': {'state': 'unsynced'}}}}]
+    done = {'stop_reason': 'user', 'created_utc': '2026-12-05T09:17:25Z', 'ended_utc': '2026-12-05T09:29:22Z'}
+    for name, patch in (('a_good', {**done, 'sensors': ok}), ('b_some', {**done, 'sensors': ok + off}),
+                        ('c_none', {**done, 'sensors': off}), ('d_cut', {'ended_utc': None, 'stop_reason': None}),
+                        ('e_import', {})):
+        copy_of(mini_session, root / f'2026-12-05_09-17-25_{name}', name=name, **patch)
+    (root / '2026-12-05_09-17-25_f_bad').mkdir()
+    (root / '2026-12-05_09-17-25_f_bad' / 'session.json').write_text('{')
+    lib = screen(win).library
+    lib.rescan(str(root))
+    wait_until(qapp, lambda: lib.list.count() == 6)
+    rows = {r['name']: lib.list.itemWidget(lib.list.item(i)) for i, r in enumerate(lib.rows)}
+    assert {n: w.words for n, w in rows.items()} == {
+        'a good': 'Clocks matched at the end', 'b some': 'Only some sensors reported being in sync',
+        'c none': 'No sensor reported being in sync', 'd cut': "Recording didn't finish", 'e import': 'Imported',
+        'f bad': "Can't be read"}
+    assert rows['a good'].meta.full == '5 Dec 2026 09:17 UTC, 11\u00a0min 57\u00a0s, 4\u00a0MB'
+    assert rows['a good'].toolTip() == 'Folder: 2026-12-05_09-17-25_a_good\nRecorded: Hesai, Livox, IMU'
+
+
+def test_search_and_an_empty_folder_say_so(qapp, win, tmp_path):
+    lib = screen(win).library
+    wait_until(qapp, lambda: lib.list.count() == 1)
+    lib.search.setText('zebra')
+    assert lib.empty.text() == 'No recording matches \u201czebra\u201d.' and not lib.empty.isHidden()
+    lib.search.setText('MIN')
+    assert lib.empty.isHidden() and not lib.list.item(0).isHidden()
+    lib.search.clear()
+    lib.rescan(str(tmp_path))
+    wait_until(qapp, lambda: lib.list.count() == 0 and not lib.empty.isHidden())
+    assert lib.empty.text().startswith('No recordings found in this folder.')
+
+
+def test_the_timeline_says_what_is_at_a_moment(qapp, win, mini_session_gap):
+    open_session(qapp, win, mini_session_gap)
+    sc = screen(win)
+    tl, ix = sc.timeline, sc.timeline.ix
+    tl.resize(1200, tl.height())
+    (a, b), = ix.dropouts['livox_points']
+    tip = tl.tip_at(tl.x((a + b) / 2), tl.lane_y('livox_points'))
+    assert 'Livox: no data for 2.0 s' in tip and 'Hesai: data' in tip and 'UTC' in tip
+    assert tl.tip_at(tl.x(a), tl.lane_y('clock')).endswith('Hesai clock state unknown')
+    words = [w for _, w in tl.legend()]
+    assert 'No data (1 gap, 2.0 s)' in words and 'Clock unknown' in words and 'Livox' in words

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .live.rigd_client import run_cameras, sbg_detected
 from .live.screen import all_synced, elapsed, health, hesai_sync, missing_lidars, ready
+from .replay.library import friendly_name
 
 WAITING = {'starting': 'Starting…', 'stopping': 'Stopping…'}
 GRACE_S = 10  # a sensor may take this long after rigd starts to send its first data
@@ -97,7 +98,7 @@ def review(library, player):
     ix = player.ix
     if ix is not None and not isinstance(ix, Exception):
         path = str(ix.path)
-        return 'todo', next((r['name'] for r in library.rows if r['path'] == path), Path(path).name)
+        return 'todo', next((r['name'] for r in library.rows if r['path'] == path), friendly_name(Path(path).name))
     if not library.ready:
         return 'todo', 'Looking…'
     n = len(library.rows)
