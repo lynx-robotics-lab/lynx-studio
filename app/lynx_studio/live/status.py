@@ -68,6 +68,25 @@ class Row(QFrame):
         self.setAccessibleName(', '.join(x for x in (name, value, STATES[state][2]) if x))
 
 
+class Headline(QLabel):
+    """The card's headline, on as many lines as it needs: it is never cut."""
+
+    def __init__(self):
+        super().__init__()
+        self.full = ''
+        self.setObjectName('strong')
+        self.setWordWrap(True)
+
+    def set_full(self, text):
+        self.full = text
+        self.setText(text)
+
+    def extra_height(self):
+        """What the lines after the first take."""
+        fm = self.fontMetrics()  # 230: the card less its margins, icon and chevron
+        return max(0, fm.boundingRect(0, 0, 230, 1000, Qt.TextWordWrap, self.full).height() - fm.height())
+
+
 class StatusCard(QFrame):
     """A headline with its icon; under it the rows, notes and a footer. The chevron folds it to the headline; `compact`
     (no room, or a viewer that has no room for it) does the same without forgetting what the user chose; the chevron then
@@ -82,7 +101,7 @@ class StatusCard(QFrame):
         self.setFixedWidth(self.WIDTH)
         self.open, self.compact, self.state, self.rows, self.filled = True, False, None, {}, False
         self.peek, self.room = False, None  # opened although compact; px it may take (None: all it needs)
-        self.icon, self.title = QLabel(), ElidedLabel('strong', Qt.ElideRight)
+        self.icon, self.title = QLabel(), Headline()
         self.fold = ibtn('chevron-up', 'Hide the details', 16, T['fg3'])
         self.fold.setAccessibleName('Show or hide the status details')
         self.fold.setIconSize(QSize(16, 16))
@@ -168,7 +187,7 @@ class StatusCard(QFrame):
         self.scroll.setVisible(on and self.filled)
         if on and self.filled:
             need = self.body_height()
-            height = need if self.room is None else min(need, max(34, self.room - 58))
+            height = need if self.room is None else min(need, max(34, self.room - 58 - self.title.extra_height()))
             self.body.layout().setContentsMargins(0, 0, 10 if height < need else 0, 0)  # clear of the scroll bar
             self.scroll.setFixedHeight(height)
         before = self.height()
@@ -185,4 +204,4 @@ class StatusCard(QFrame):
 
     def full_height(self):
         """What it needs unfolded."""
-        return 58 + (self.body_height() if self.filled else 0)
+        return 58 + self.title.extra_height() + (self.body_height() if self.filled else 0)

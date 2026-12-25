@@ -60,6 +60,7 @@ SOURCES = ('Both lidars', 'Hesai only', 'Livox only')  # the tap's sources 0, 1,
 COLOURS = (('flat', 'Sensor'), ('intensity', 'Intensity'), ('height', 'Height'))
 LOW_DISK_S = 1800  # under this much recording time left the bar warns (rigd's DISK_WARN_S)
 STOP_GUARD_S = 1.0  # the big button is disabled this long after a recording starts: a double click must not stop it
+CLEAN_STOPS = ('user', 'duration', 'disk_full')  # rigd's own stops; disk_full is its free-space guard
 LOSING_S = 3.0  # "losing data" stays this long after the lost count last grew
 STRIP = {'right': 360, 'bottom': 240}  # default strip size (px) beside / under the lidar view
 MAX_PROJECTED = 80_000
@@ -221,10 +222,13 @@ def sync_warning(raw, streams, down, recording):
 
 
 def session_saved(session_dir):
-    """rigd closed the recording in `session_dir` (its session.json has an end time)."""
+    """session.json in `session_dir` proves the recording was written out: an end time, a clean stop reason and no failed
+    write. rigd writes the end time also when the last flush failed (rig-rec's `finish`), so that alone says nothing."""
     try:
-        return bool(session_dir and json.loads((Path(session_dir) / 'session.json').read_text()).get('ended_utc'))
-    except (OSError, ValueError, AttributeError):
+        meta = json.loads((Path(session_dir) / 'session.json').read_text())
+        return bool(meta.get('ended_utc') and meta.get('stop_reason') in CLEAN_STOPS
+                    and not str(meta.get('notes')).startswith(('write failed', 'setup failed')))
+    except (OSError, ValueError, TypeError, AttributeError):
         return False
 
 
@@ -756,7 +760,9 @@ class LiveScreen(QWidget):
             win.rec_died = None
         elif v['state'] == 'failed':
             if run:
-                win.rec_run, win.rec_died = None, {**run, 'saved': session_saved(run['dir'])}
+                win.rec_run, win.rec_died = None, {**run, 'saved': session_saved(run['dir']), 'message': v['message']}
+            elif (getattr(win, 'rec_died', None) or {}).get('message') != v['message']:
+                win.rec_died = None  # a new start that failed at once: these words are about it, not the old recording
         else:
             win.rec_run = win.rec_died = None
 
@@ -781,8 +787,12 @@ class LiveScreen(QWidget):
             box.blockSignals(False)
 
     def watch_drops(self, raw, prev):
-        """What lost data between two 1 Hz samples of one run: the lidars' counts, the cameras', the SBG's link errors."""
-        self.drops = set()
+        """What lost data between two 1 Hz samples: the lidars' counts, the cameras', the SBG's link errors. Cameras and
+        the SBG that did stay noted for the rest of the run (on the window, so a rebuild keeps them)."""
+        run, self.drops = getattr(self.win, 'drops_run', (None, set()))
+        if run != raw.get('pid'):
+            self.drops = set()
+            self.win.drops_run = raw.get('pid'), self.drops
         if not prev or raw.get('pid') != prev.get('pid'):
             self.lost_at = -LOSING_S
             return
@@ -865,7 +875,7 @@ class LiveScreen(QWidget):
                 if st in (None, 'failed', 'stopped'):
                     missing.append(f'Camera {serial}')
             elif serial in self.drops:
-                rows.append((key, 'warn', name, 'Dropping frames', None))
+                rows.append((key, 'warn', name, 'Dropped frames', None))
             else:
                 fps = z.get('fps')
                 rows.append((key, 'ok', name, 'Unknown' if fps is None else f'{fps:.0f}\u00a0fps', slot and pts(slot)))
@@ -915,8 +925,8 @@ class LiveScreen(QWidget):
         for key, text in sorted(warns, key=lambda w: 0 if w[0] in lidar else 1 if w[0] == 'lost' else 2):
             if key == 'lost':
                 return 'warn', 'Some data was lost'
-            if text == 'Dropping frames':
-                return 'warn', 'A camera is dropping frames'
+            if text == 'Dropped frames':
+                return 'warn', 'A camera dropped frames'
             if text == 'Link errors':
                 return 'warn', 'Errors on the GPS link'
             who = names[key]
@@ -937,6 +947,9 @@ class LiveScreen(QWidget):
         raw, run = self.v['raw'], self.v['state'] == 'running'
         rows, names, missing = self.status_rows(raw) if run else ([], {}, [])
         state, title = self.headline(rows, names)
+        card = state, title
+        if run and state == 'ok' and sync_warning(raw, self.settings.streams, self.win.ptp_down(), self.v['mode'] == 'record'):
+            card = 'warn', "Arriving, but the clocks aren't in sync"  # the bar has its own words for it
         notes, foot = [], ''
         if run:
             if self.view.tag and self.view.tag[2] != 'rec':
@@ -946,7 +959,7 @@ class LiveScreen(QWidget):
             each = ', '.join(f"{POINT_NAMES.get(name, name)} {len(xyz):,}" for name, xyz, *_ in self.view.layers)
             foot = '<br>'.join(x for x in (f'Last frame {big} {caption}' if big else '',
                                            f'{count:,} points in view' if count else '', each if count else '') if x)
-        self.card.set(state, title, rows, notes, foot)
+        self.card.set(*card, rows, notes, foot)
         self.place_floating()
         return state, title, missing
 
@@ -1047,9 +1060,12 @@ class LiveScreen(QWidget):
         elif state != 'running':
             text, col = 'Starting sensors…' if state == 'starting' else 'Stopping…', 'off'
         elif v['mode'] == 'record':
+            down = self.win.ptp_down()
+            clocks = ('' if not sync_warning(raw, self.settings.streams, down, True) else
+                      ', shared clock not running' if down and all_synced(raw) else ', unsynced')
             text, col = (f'Recording {hms(elapsed(raw))}' + (', data dropout' if red else '')
                          + ''.join(f', {name} not running' for name in missing_lidars(raw, self.settings.streams))
-                         + (', unsynced' if sync_warning(raw, self.settings.streams, self.win.ptp_down(), True) else ''), 'rec')
+                         + clocks, 'rec')
         else:
             n = (sum(1 for lvl, _ in self.hl.values() if lvl != 'off') + bool((raw.get('sbg') or {}).get('connected'))
                  + sum(1 for z in (raw.get('zed') or {}).values() if z.get('state') == 'running'))

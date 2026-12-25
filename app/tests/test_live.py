@@ -679,6 +679,10 @@ def test_record_pending_reads_as_starting_the_recording(qapp, win, monkeypatch):
     assert win.status.text() == 'Starting the recording…'
 
 
+def session(stop_reason='user', notes='', ended_utc='2026-12-26T10:00:00Z'):
+    return {'ended_utc': ended_utc, 'stop_reason': stop_reason, 'notes': notes}
+
+
 def dead(message):
     return {'state': 'failed', 'mode': None, 'raw': {}, 'message': message, 'detail': '', 'pid': None, 'session_dir': None}
 
@@ -687,7 +691,7 @@ def test_a_recording_that_dies_is_not_a_failed_sensor_start(qapp, win, tmp_path,
     scr = live(win)
     v = live_view('record')
     v['session_dir'] = str(tmp_path)
-    (tmp_path / 'session.json').write_text(json.dumps({'ended_utc': '2026-12-26T10:00:00Z'}))
+    (tmp_path / 'session.json').write_text(json.dumps(session()))
     scr.on_view(v)
     scr.on_view(dead('disk full'))
     assert scr.bar.title.full == scr.card.title.full == 'The recording stopped' and scr.card.state == 'bad'
@@ -860,3 +864,82 @@ def test_a_selected_lidar_that_is_not_there_is_not_ready_anywhere(qapp, xdg):
     live.on_view({**v, 'mode': 'record', 'session_dir': None})
     assert 'Livox not running' in w.status.text() and 'unsynced' not in w.status.text()
     w.close()
+
+
+@pytest.mark.parametrize('meta, saved', [
+    (session(), True),
+    (session('duration'), True),
+    (session('disk_full'), True),  # rigd's free-space guard, everything flushed
+    (session('disk_full', 'write failed: No space left on device (os error 28)'), False),
+    (session('error', 'write failed: Input/output error (os error 5)'), False),
+    (session('user', 'setup failed: permission denied'), False),
+    (session('error'), False),
+    (session(None, ended_utc=None), False),
+    ({'ended_utc': '2026-12-26T10:00:00Z'}, False),
+    ([], False),
+])
+def test_saved_is_said_only_when_the_session_file_proves_it(tmp_path, meta, saved):
+    (tmp_path / 'session.json').write_text(json.dumps(meta))
+    assert S.session_saved(str(tmp_path)) is saved
+
+
+def test_no_session_file_is_not_saved(tmp_path):
+    assert S.session_saved(str(tmp_path)) is False and S.session_saved(None) is False
+    (tmp_path / 'session.json').write_text('{"ended')
+    assert S.session_saved(str(tmp_path)) is False
+
+
+@pytest.mark.parametrize('mode', ['preview', 'record'])
+def test_the_card_does_not_say_everything_is_arriving_without_sync(qapp, win, monkeypatch, mode):
+    win.settings.streams = ['hesai', 'livox_points', 'livox_imu']
+    scr = live(win)
+    down = [False]
+    monkeypatch.setattr(win, 'ptp_down', lambda: down[0])
+    scr.on_view(live_view(mode, synced=False))
+    assert scr.card.title.full == "Arriving, but the clocks aren't in sync" and scr.card.state == 'warn'
+    assert scr.card.title.text() == scr.card.title.full and scr.card.title.wordWrap()  # on two lines, not cut
+    scr.on_view(live_view(mode))
+    assert scr.card.title.full == 'Everything is arriving' and scr.card.state == 'ok'
+    down[0] = True  # the lidars are still locked
+    scr.on_view(live_view(mode))
+    assert scr.card.title.full == "Arriving, but the clocks aren't in sync" and scr.card.state == 'warn'
+    assert scr.sync_warn.text() == S.CLOCK_STOPPED[mode == 'record'] and 'unsynced' not in win.status.text()
+    assert scr.bar.title.full == ('hall' if mode == 'record' else 'Ready to record, without sync')
+
+
+def test_dropped_frames_and_link_errors_stay_said_for_the_run(qapp, win, monkeypatch):
+    monkeypatch.setattr(win, 'ptp_down', lambda: False)
+    monkeypatch.setattr(S, 'sbg_detected', lambda raw: True)
+    win.settings.streams = ['hesai', 'livox_points', 'livox_imu', 'sbg', 'zed_77_frame']
+    win.settings.cameras = [{'serial': 77, 'resolution': 'HD720', 'fps': 30, 'enabled': True}]
+    scr = live(win)
+
+    def at(dt, dropped, errors, pid=1):
+        v = live_view(t=time.time() + dt)  # a slow machine must not make the lidars look silent
+        v['raw'].update(pid=pid, zed={'77': {'state': 'running', 'fps': 30.0, 'dropped': dropped}},
+                        sbg={'connected': True, 'crc_errors': errors})
+        live(win).on_view(v)
+    at(0, 0, 0)
+    at(1, 3, 0)
+    at(2, 3, 0)  # nothing new since
+    at(3, 3, 0)
+    assert scr.card.title.full == 'A camera dropped frames' and scr.card.rows['cam77'].value.text() == 'Dropped frames'
+    at(4, 3, 2)
+    at(5, 3, 2)
+    assert scr.card.rows['sbg'].value.text() == 'Link errors' and scr.card.state == 'warn'
+    win.build(win.mode)  # a theme change keeps it
+    scr = live(win)
+    at(6, 3, 2)
+    assert scr.card.rows['cam77'].value.text() == 'Dropped frames' and scr.card.rows['sbg'].value.text() == 'Link errors'
+    at(7, 0, 0, pid=2)  # a new run
+    assert scr.card.title.full == 'Everything is arriving'
+
+
+def test_a_start_that_fails_at_once_is_not_the_old_recording(qapp, win, tmp_path):
+    scr = live(win)
+    scr.on_view({**live_view('record'), 'session_dir': str(tmp_path)})
+    scr.on_view(dead('disk full'))
+    assert scr.bar.title.full == 'The recording stopped'
+    scr.on_view(dead('cannot start rigd: a port is taken'))  # rigd never got a process: no other view in between
+    assert scr.bar.title.full == 'The sensors failed to start' and scr.card.title.full == 'Recorder failed to start'
+    assert 'stopped' not in scr.alert.text() and win.status.text() == 'Recorder failed to start'
