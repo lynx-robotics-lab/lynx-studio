@@ -69,8 +69,11 @@ def sync(v, probe, age=0.0, streams=(), down=None):
     return ('warn', 'Not synced') if stopped or raw.get('hesai') or raw.get('livox') else ('todo', 'Waiting')
 
 
-def calibrate(cal, now):
-    """The age of the calibration in use (an imported one: of the file it came from)."""
+def calibrate(cal, now, pending=False):
+    """The age of the calibration in use (an imported one: of the file it came from); `pending`: a lidar result waits to
+    be used or kept."""
+    if pending:
+        return 'todo', 'New result to check'
     if not cal:
         return 'todo', 'Not done'
     try:

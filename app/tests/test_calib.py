@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import rigpy
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from lynx_studio.calib import engine, screen as S
 from lynx_studio.main_window import MainWindow
@@ -83,6 +83,19 @@ def test_job_runs_in_another_process_and_reports_errors(hesai_frame):
     assert j.finished and not j.p.is_alive()
 
 
+@pytest.fixture(autouse=True)
+def open3d_there(monkeypatch):
+    """The screen tests are about the screen: the lidar run is offered as on a computer that has open3d."""
+    monkeypatch.setattr(S, 'open3d_missing', lambda: False, raising=False)
+
+
+def sensors(monkeypatch, win, state='running'):
+    """rigd as the Record screen would report it while the live view runs."""
+    view = {'state': state, 'mode': 'preview' if state == 'running' else None, 'raw': {}, 'message': '', 'detail': '',
+            'pid': None, 'session_dir': None}
+    monkeypatch.setattr(win.rigd, 'view', lambda: view)
+
+
 def build(qapp, xdg):
     win = MainWindow(Settings())
     win.go(2)
@@ -91,7 +104,7 @@ def build(qapp, xdg):
 
 def test_screen_builds_in_both_modes_and_keeps_state(qapp, xdg):
     win, scr = build(qapp, xdg)
-    assert scr.run_btn.text().strip() == 'Run calibration' and not scr.accept_b.isEnabled()
+    assert scr.run_btn.text().strip() == 'Start calibration' and not scr.accept_b.isEnabled()
     assert scr.status.text() == '' and scr.hist.count() == 1  # "no calibration yet"
     for mode in ('Black', 'White'):
         win.build(mode)
@@ -138,7 +151,7 @@ def test_accept_writes_calibration_and_history(qapp, xdg):
     scr.st.cand = dict(cand)
     scr.st.source, scr.st.name = S.REPLAY, 'demo'
     scr.refresh()
-    assert scr.accept_b.isEnabled() and scr.big.text().endswith(' %')
+    assert scr.accept_b.isEnabled() and scr.big.text().endswith('%')
     scr.spins['z'].setValue(0.13)  # fine-tune: the candidate follows (degrees to radians for angles), and is what gets saved
     scr.spins['yaw'].setValue(10.0)
     assert abs(scr.st.cand['z'] - 0.13) < 1e-9 and abs(scr.st.cand['yaw'] - np.radians(10)) < 1e-9 and scr.st.tuned
@@ -171,6 +184,7 @@ def test_live_frames_are_collected_with_the_extrinsic_undone(qapp, xdg, hesai_fr
     started = []
     monkeypatch.setattr(scr, 'start', lambda h, l: started.append((h, l)))
     win.tap.extrinsic = dict(x=0.0, y=0.0, z=0.1, roll=0.0, pitch=0.0, yaw=np.radians(30))
+    sensors(monkeypatch, win)
     scr.set_source(S.LIVE)
     scr.run_btn.click()
     assert scr.st.collect is not None
@@ -186,7 +200,7 @@ def test_live_frames_are_collected_with_the_extrinsic_undone(qapp, xdg, hesai_fr
     assert np.allclose(liv[:500], raw, atol=1e-6)  # the fused points were mapped back to the raw Livox frame
     win.tap.source = 1  # Hesai only: refuses, with a reason
     scr.run_btn.click()
-    assert scr.st.collect is None and 'FUSED' in scr.status.text()
+    assert scr.st.collect is None and 'Fused' in scr.status.text()
     win.close()
 
 
@@ -221,8 +235,10 @@ def test_history_marks_the_active_entry_and_imports_say_so(qapp, xdg, tmp_path, 
     newer = calibration.save_new(dict(x=0, y=0, z=0.2, roll=0, pitch=0, yaw=1.1), {'source': 'live', 'fitness_10cm': 0.6})
     (xdg / 'lynx-studio' / 'calibration.json').write_text(json.dumps(imported))  # the imported one is the active content again
     win, scr = build(qapp, xdg)
-    rows = [scr.hist.itemAt(i).widget().layout().itemAt(2).widget().text() for i in range(scr.hist.count())]
-    assert sorted(rows) == ['60.0 %', 'IMPORTED · hesai_livox   ACTIVE']
+    rows = [scr.hist.itemAt(i).widget().value.text() for i in range(scr.hist.count())]
+    assert sorted(rows) == ['60% match', 'Imported, in use']
+    said = ' '.join(l.text() for l in scr.findChildren(QLabel))
+    assert 'imported from hesai' in said
     win.close()
 
 
@@ -255,3 +271,163 @@ def test_close_cancels_the_worker_and_rebuild_clears_reading(qapp, xdg, hesai_fr
     job = scr.st.job
     win.close()
     assert job.finished and not job.p.is_alive()
+
+
+# ---------------------------------------------------------------- the LIDARS page: what it says, and when it saves
+CAND = dict(x=0.0, y=0.0, z=0.0, roll=0.0, pitch=0.0, yaw=0.0)
+
+
+def result(scr, fit, was, agree=5, starts=5):
+    """A stored run in which exactly `fit` of the Livox points match (the rest are 100 m away) and the calibration in
+    use matched `was` (None: there was none)."""
+    from scipy.spatial import cKDTree
+    hes = np.random.default_rng(0).random((1000, 3)) * 20
+    liv = hes.copy()
+    liv[round(fit * len(liv)):] += 100.0
+    scr.st.run = {'hesai': hes, 'livox': liv, 'agree': agree, 'starts': starts, 'seconds': 3.0, 'from_init': 'yaw0',
+                  'current_fitness': was, **CAND}
+    scr.st.tree, scr.st.cand, scr.st.tuned = cKDTree(hes), dict(CAND), False
+    scr.st.cur = None if was is None else dict(CAND)
+    scr.refresh(new_values=True)
+
+
+def saved_file(xdg):
+    p = xdg / 'lynx-studio' / 'calibration.json'
+    return p.read_text() if p.exists() else None
+
+
+def test_the_headline_cut_offs():
+    assert S.SAME_BAND == 0.02
+    assert S.verdict(None, 0.05) == 'first'
+    assert S.verdict(0.16, 0.61) == 'better' and S.verdict(0.59, 0.61) == 'better'
+    assert S.verdict(0.60, 0.619) == 'same' and S.verdict(0.60, 0.581) == 'same' and S.verdict(0.6, 0.6) == 'same'
+    assert S.verdict(0.60, 0.58) == 'worse' and S.verdict(0.61, 0.16) == 'worse'
+
+
+@pytest.mark.parametrize('was, fit, title, state, match, row', [
+    (0.16, 0.61, 'The lidars line up better', 'none', '16% to 61%', 'ok'),
+    (0.60, 0.61, 'About the same as before', 'none', '60% to 61%', 'info'),
+    (0.61, 0.16, 'This one lines up worse', 'warn', '61% to 16%', 'warn'),
+    (None, 0.61, 'First alignment', 'none', '61%', 'info'),
+])
+def test_the_result_is_told_as_the_numbers_say(qapp, xdg, was, fit, title, state, match, row):
+    win, scr = build(qapp, xdg)
+    result(scr, fit, was)
+    assert scr.head.title_l.text() == title and scr.head.state == state
+    assert scr.rows['match'].value_l.text() == match and scr.rows['match'].state == row
+    assert scr.rows['gap'].value_l.text() == '0.0\u00a0cm' and scr.rows['gap'].state == 'info'  # no pass limit exists
+    assert scr.rows['agree'].value_l.text() == '5 of 5' and scr.rows['agree'].state == 'ok'
+    assert scr.accept_b.isEnabled() and scr.reject_b.isEnabled()  # wording, never a gate
+    assert scr.accept_b.text() == 'Use the new one' and scr.accept_b.objectName() == 'primary'
+    assert scr.reject_b.text() == ('Discard it' if was is None else 'Keep the old one')
+    assert scr.run_btn.text() == 'Run again' and scr.run_btn.objectName() == 'quiet'
+    assert scr.actions.title.full == 'Use the new alignment?' and scr.actions.sub.full == 'Nothing changes until you accept.'
+    assert saved_file(xdg) is None  # nothing saved without the click
+    scr.reject_b.click()
+    assert saved_file(xdg) is None and scr.st.run is None and not scr.accept_b.isEnabled()
+    assert not scr.reject_b.isEnabled()
+    win.close()
+
+
+def test_attempts_that_disagree_are_said(qapp, xdg):
+    win, scr = build(qapp, xdg)
+    result(scr, 0.61, 0.16, agree=2)
+    assert scr.head.state == 'warn' and 'Only 2 of 5 repeat attempts agree' in scr.head.sub_l.text()
+    assert scr.rows['agree'].state == 'warn' and scr.rows['agree'].value_l.text() == '2 of 5'
+    result(scr, 0.61, 0.16, agree=1, starts=1)  # one attempt proves no agreement
+    assert scr.rows['agree'].state == 'info'
+    win.close()
+
+
+def test_a_new_result_replaces_what_a_focused_box_shows(qapp, xdg):
+    win, scr = build(qapp, xdg)
+    win.show()
+    result(scr, 0.61, 0.16)
+    scr.tune_b.setChecked(True)
+    assert scr.exact.button.isChecked()
+    scr.spins['x'].setFocus()
+    scr.spins['x'].setValue(1.5)
+    assert scr.st.cand['x'] == 1.5 and 'adjusted by hand' in scr.head.sub_l.text().lower()
+    result(scr, 0.61, 0.16)
+    assert scr.spins['x'].value() == 0.0  # not the old adjustment over a new candidate
+    win.close()
+
+
+def test_without_open3d_the_run_is_off_with_its_reason(qapp, xdg, mini_session, monkeypatch):
+    monkeypatch.setattr(S, 'open3d_missing', lambda: True)
+    win, scr = build(qapp, xdg)
+    win.replay_player.open(str(mini_session))
+    wait_until(lambda: scr.ix is not None)
+    reason = "The calibration part (open3d) isn't installed on this computer."
+    assert not scr.run_btn.isEnabled() and scr.actions.sub.full == reason and scr.missing.text_l.text() == reason
+    scr.run()  # the screenshot run of __main__ calls it directly
+    assert not scr.busy() and scr.status.text() == reason
+    assert scr.timeline.span and scr.way.button.isHidden()  # the rest of the page works; nothing to go and fix
+    scr.set_mode(1)
+    assert scr.pages.currentIndex() == 1
+    win.close()
+
+
+def test_what_a_run_needs_is_said_before_start_with_the_way_there(qapp, xdg, monkeypatch):
+    win, scr = build(qapp, xdg)
+    assert not scr.run_btn.isEnabled() and scr.actions.sub.full == 'No recording is open. Open one in Review.'
+    assert scr.way.button.text() == 'Go to Review' and not scr.way.button.isHidden()
+    scr.way.button.click()
+    assert win.stack.currentIndex() == 1
+    win.go(2)
+    scr.set_source(S.LIVE)
+    assert not scr.run_btn.isEnabled() and "sensors aren't running" in scr.actions.sub.full
+    assert scr.way.button.text() == 'Go to Record'
+    sensors(monkeypatch, win)
+    scr.poll()  # noticed without a click
+    assert scr.run_btn.isEnabled() and scr.way.button.isHidden() and scr.missing.isHidden()
+    assert scr.actions.sub.full == 'Hold the rig still for about 5 seconds, then start.'
+    win.tap.source = 1
+    scr.poll()
+    assert not scr.run_btn.isEnabled() and 'Fused' in scr.actions.sub.full
+    win.close()
+
+
+def test_a_run_and_its_adjustments_survive_leaving_and_a_theme_change(qapp, xdg):
+    win, scr = build(qapp, xdg)
+    result(scr, 0.61, 0.16)
+    scr.tune_b.setChecked(True)
+    scr.spins['z'].setValue(0.25)
+    cand = dict(scr.st.cand)
+    win.go(0)
+    win.go(2)
+    win.build('White')
+    scr = win.stack.widget(2)
+    assert scr.st.cand == cand and scr.st.tuned and scr.accept_b.isEnabled()
+    assert scr.spins['z'].value() == 0.25 and scr.exact.button.isChecked() and saved_file(xdg) is None
+    win.close()
+
+
+def test_the_step_tile_says_a_result_is_waiting(qapp, xdg):
+    from lynx_studio import progress
+    assert progress.calibrate(None, 0, True) == ('todo', 'New result to check')
+    assert progress.calibrate({'x': 0}, 0, True) == ('todo', 'New result to check')
+    win, scr = build(qapp, xdg)
+    result(scr, 0.61, 0.16)
+    win.refresh_steps()
+    assert win.steps.tiles[2].sub == 'New result to check'
+    scr.reject_b.click()
+    assert win.steps.tiles[2].sub == 'Not done'
+    result(scr, 0.61, None)
+    scr.accept_b.click()
+    assert win.steps.tiles[2].sub == 'Done today' and win.steps.tiles[2].state == 'done'
+    win.close()
+
+
+def test_a_failed_save_keeps_the_result_and_says_so_in_the_bar(qapp, xdg, monkeypatch):
+    from lynx_studio import calibration
+    win, scr = build(qapp, xdg)
+    result(scr, 0.61, None)
+
+    def fail(*a):
+        raise OSError('disk full')
+    monkeypatch.setattr(calibration, '_write', fail)
+    scr.accept_b.click()
+    assert scr.st.run is not None and scr.accept_b.isEnabled() and saved_file(xdg) is None
+    assert 'disk full' in scr.actions.sub.full
+    win.close()

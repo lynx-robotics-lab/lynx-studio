@@ -227,7 +227,7 @@ def test_calibrate_screen_camera_mode(qapp, xdg, monkeypatch):
 
     R0, t0 = pose(25, 20, 0, (0.1, -0.1, 1.5))
     win, scr, page, flags = calib_page(qapp, xdg, monkeypatch, cv2.cvtColor(render(R0, t0), cv2.COLOR_GRAY2BGR))
-    assert scr.pages.currentIndex() == 0 and scr.run_btn.text().strip() == 'Run calibration'  # lidar-lidar stays the default
+    assert scr.pages.currentIndex() == 0 and scr.run_btn.text().strip() == 'Start calibration'  # lidar-lidar stays the default
     win.show()
     win.go(2)
     scr.mode.group.button(1).click()
@@ -284,7 +284,7 @@ def test_lidar_history_still_marks_active_after_a_camera_save(qapp, xdg):
     calibration.save_camera(1, {'T_cam_lidar': np.eye(4).tolist()})
     win = MainWindow(Settings())
     scr = win.stack.widget(2)
-    assert any('ACTIVE' in l.text() for l in scr.findChildren(QLabel))
+    assert any('in use' in l.text() for l in scr.findChildren(QLabel))
     win.close()
 
 
