@@ -132,11 +132,11 @@ def test_subtitle_role_from_the_helper(qapp, xdg, fake, monkeypatch):
     scr = win.findChildren(S.SyncScreen)[0]
     wait_until(lambda: scr.res is not None)
     scr.show_role()
-    assert 'GRANDMASTER' not in scr.sub.text()
+    assert 'grandmaster' not in scr.sub.text()
     fake.status(active=True, role='MASTER')
     win.ptp.role = 'MASTER'
     scr.show_role()
-    assert scr.sub.text().startswith('PTP GRANDMASTER')
+    assert scr.sub.text().startswith('PTP grandmaster')
     win.close()
 
 
@@ -175,6 +175,32 @@ def test_fix_buttons_call_the_helper_and_recheck(qapp, xdg, fake, monkeypatch):
     assert win.ptp.started  # the ptp Fix started it, so closing stops it
     win.close()
     assert fake.calls()[-1] == 'ptp stop enpT'
+
+
+def test_the_big_button_runs_the_first_fix_and_nothing_is_fixed_while_recording(qapp, xdg, fake, monkeypatch):
+    probes = failing_checks(monkeypatch)
+    fake.status(active=True)
+    win = window(qapp, xdg)
+    win.go(3)
+    scr = win.findChildren(S.SyncScreen)[0]
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    assert not scr.fix_btn.isHidden() and scr.show_btn.isHidden() and scr.copy_btn.isHidden()
+    idle = win.rigd.view()
+    recording = {**idle, 'state': 'running', 'mode': 'record', 'pid': 1}
+    monkeypatch.setattr(win.rigd, 'view', lambda: recording)
+    scr.on_view(recording)
+    assert not scr.fix_btn.isEnabled() and S.OFF_WHILE_RECORDING in scr.what.text()
+    assert not any(b.isEnabled() for b in scr.side.findChildren(QPushButton) if b.text() == 'Fix')
+    scr.fix(scr.target)  # even if something presses it
+    assert not scr.hist.fixing and fake.calls(skip_status=True) == []
+    monkeypatch.setattr(win.rigd, 'view', lambda: idle)
+    scr.on_view(idle)
+    n = len(probes)
+    scr.fix_btn.click()
+    assert scr.hist.fixing and not scr.fix_btn.isEnabled()
+    wait_until(lambda: not scr.hist.fixing and len(probes) > n and not scr.busy)
+    assert fake.calls(skip_status=True) == ['net ensure enpT 192.168.1.100/24']
+    win.close()
 
 
 def test_fix_failure_is_shown(qapp, xdg, fake, monkeypatch):

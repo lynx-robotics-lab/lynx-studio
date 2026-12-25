@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from PySide6.QtWidgets import QApplication
 
+from lynx_studio import progress
 from lynx_studio import system_checks as sc
 from lynx_studio.main_window import MainWindow
 from lynx_studio.settings import Settings
@@ -87,9 +88,9 @@ def test_pmc_role_and_subtitle():
     assert sc.parse_pmc_role('sending: GET PORT_DATA_SET\n\tportState            MASTER\n') == 'master'
     assert sc.parse_pmc_role('\tportState SLAVE') == 'slave' and sc.parse_pmc_role('sending: GET PORT_DATA_SET\n') is None
     ptp = {'running': True, 'nic': 'enp5s0', 'software': True, 'role': None}
-    assert 'GRANDMASTER' not in S.subtitle(ptp) and 'role unknown' in S.subtitle(ptp)
-    assert S.subtitle({**ptp, 'role': 'slave'}).count('GRANDMASTER') == 0
-    assert S.subtitle({**ptp, 'role': 'master'}).startswith('PTP GRANDMASTER') and S.subtitle({**ptp, 'running': False}) == 'PTP NOT RUNNING'
+    assert 'grandmaster' not in S.subtitle(ptp) and 'role unknown' in S.subtitle(ptp)
+    assert S.subtitle({**ptp, 'role': 'slave'}).count('grandmaster') == 0
+    assert S.subtitle({**ptp, 'role': 'master'}).startswith('PTP grandmaster') and S.subtitle({**ptp, 'running': False}) == 'PTP not running'
 
 
 def test_http_reachable_ignores_proxy_env(monkeypatch):
@@ -167,9 +168,9 @@ def test_screen_builds_with_no_rigd_and_no_ptp(qapp, xdg, monkeypatch):
     win, scr = build(qapp, xdg, monkeypatch)
     assert win.rigd.view()['state'] == 'idle'
     wait_until(lambda: scr.res is not None)
-    assert scr.sub.text() == 'PTP NOT RUNNING'
-    assert scr.h_val.text() == '—' and scr.l_val.text() == '—' and scr.s_val.text() == '—'
-    assert 'NOT RUNNING' in scr.h_cap.text()
+    assert scr.sub.text() == 'PTP not running'
+    assert scr.h_val.text() == 'Unknown' and scr.l_val.text() == 'Unknown' and scr.s_val.text() == 'Unknown'
+    assert 'not running' in scr.h_cap.text()
     texts = [w.text() for w in scr.checks.parentWidget().findChildren(S.QLabel)]
     assert 'PTP not running' in texts and 'sudo ptp4l -i enp5s0 -m -S' in texts
     copy = [b for b in scr.findChildren(S.QPushButton) if b.text() == 'Copy']
@@ -195,7 +196,8 @@ def test_screen_shows_ptp_when_running(qapp, xdg, monkeypatch):
     win.go(3)
     scr = win.findChildren(S.SyncScreen)[0]
     wait_until(lambda: scr.res is not None)
-    assert scr.sub.text() == 'PTP GRANDMASTER' and scr.sub_detail.text() == 'THIS PC   ·   UTC   ·   ptp4l ON enp5s0, SOFTWARE TIMESTAMPS'
+    assert scr.sub.text() == 'PTP grandmaster'
+    assert scr.sub_detail.text() == 'This computer is the master, in UTC, ptp4l on enp5s0, software timestamps'
     assert 'started outside the app' in ' '.join(w.text() for w in scr.findChildren(S.QLabel))
     win.close()
 
@@ -212,13 +214,13 @@ def test_skew_and_status_from_the_live_pipeline(qapp, xdg, mini_session_files, m
     try:
         win.rigd.start('preview')
         wait_until(lambda: S.frame_skew_ns(scr.hist.hes, scr.hist.liv) is not None)
-        assert scr.s_val.text() == '—' and 'NEEDS SYNC' in scr.s_cap.text()  # the replay's Hesai/Livox sync is unknown: no skew
+        assert scr.s_val.text() == 'Unknown' and 'Needs sync' in scr.s_cap.text()  # the replay's Hesai/Livox sync is unknown: no skew
         v = win.rigd.view()
         locked = {'hesai': {'sync': {'state': 'ptp_locked', 'offset_ns': 100}}, 'livox': {'sync': {'state': 'ptp_synced'}}}
         scr.on_view({**v, 'raw': {**v['raw'], **locked}})  # both locked / synced
-        assert 0 <= float(scr.s_val.text().split()[0]) < 50 and 'MEDIAN' in scr.s_cap.text()
+        assert 0 <= float(scr.s_val.text().split()[0]) < 50 and 'Median' in scr.s_cap.text()
         scr.on_view({**v, 'raw': {**v['raw'], **locked, 'livox': {'sync': {'state': 'unsynced'}}}})  # Livox on its own clock
-        assert scr.s_val.text() == '—' and 'NEEDS SYNC' in scr.s_cap.text()
+        assert scr.s_val.text() == 'Unknown' and 'Needs sync' in scr.s_cap.text()
         scr.on_view({**v, 'pid': v['pid'] + 1})  # another rigd run: the old frame times are dropped
         assert not scr.hist.hes and not scr.hist.liv
         scr.sample()
@@ -328,3 +330,62 @@ def test_a_probe_in_flight_blocks_neither_rebuild_nor_close(qapp, xdg, monkeypat
     win.close()
     assert time.monotonic() - t < 3
     release.set()
+
+
+def locked(v, **kw):
+    lidar = {'sync': {'state': 'ptp_locked', 'offset_ns': 100}}
+    return {**v, 'state': 'running', 'mode': 'preview', 'pid': 1, 'raw': {'hesai': lidar, 'livox': lidar}, **kw}
+
+
+def test_headline_is_the_overall_result():
+    on, off = {'running': True}, {'running': False}
+    lidar = {'sync': {'state': 'ptp_locked'}}
+    good, bad = {'hesai': lidar}, {'hesai': {'sync': {'state': 'unsynced'}}}
+    assert S.verdict(good, on, [])[:2] == ('ok', 'Clocks are in sync')
+    state, title, text = S.verdict(good, on, ['buffer'])
+    assert (state, title) == ('warn', 'Clocks are in sync') and 'attention' in text  # never a tick beside a failure
+    assert S.verdict(bad, on, [])[:2] == ('warn', "The sensors' clocks aren't in sync")
+    assert S.verdict(good, off, [])[:2] == ('warn', "The shared clock (PTP) isn't running")
+    assert S.verdict(None, off, [])[1] == "The shared clock (PTP) isn't running"
+    assert S.verdict(None, None, [])[:2] == ('none', 'Checking the clocks…')
+    assert S.verdict(None, on, [])[:2] == ('off', 'No lidar clocks to check yet')
+
+
+def test_bar_main_button_and_an_old_answer(qapp, xdg, monkeypatch):
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    scr.slow.stop()
+    # no .deb: the big button shows the command of the first failing check, with Copy beside it
+    assert scr.fix_btn.isHidden() and not scr.show_btn.isHidden() and not scr.copy_btn.isHidden() and scr.cmd_box.isHidden()
+    assert scr.actions.title.full == '4 things to fix' and not scr.next_btn.isEnabled() and scr.actions.sub.full
+    scr.show_btn.click()
+    assert not scr.cmd_box.isHidden() and scr.cmd_l.text().startswith('sudo ip addr add')
+    scr.copy_btn.click()
+    assert QApplication.clipboard().text() == scr.cmd_l.text()
+    went = []
+    monkeypatch.setattr(win, 'go', went.append)
+    scr.record_btn.click()
+    assert went == [0] and win.rigd.view()['state'] == 'idle'  # only goes there, starts nothing
+    scr.hist.res = {'checks': [], 'ptp': {'running': True, 'nic': 'x', 'software': False, 'role': None}}
+    scr.on_view(locked(win.rigd.view()))
+    assert scr.head.title_l.text() == 'Clocks are in sync' and scr.head.state == 'ok'
+    assert scr.next_btn.isEnabled() and scr.record_btn.isHidden()
+    scr.next_btn.click()
+    assert went == [0, 2]
+    # an old answer is not the present: no tick, no command from it
+    scr.hist.res_at -= progress.STALE_PROBE_S + 1
+    scr.hist.res = {'checks': [sc.Check(True, 'Receive buffer 32 MB')], 'ptp': {'running': False, 'nic': 'x'}}
+    scr.render()
+    assert scr.sub.text() == 'Checking PTP…' and 'Receive buffer' not in [w.text() for w in scr.side.findChildren(S.QLabel)]
+    assert scr.head.title_l.text() == 'Clocks are in sync'  # rigd's own status is current
+    win.close()
+
+
+def test_trace_says_so_while_there_is_no_measurement(qapp):
+    from collections import deque
+    trace = deque()
+    w = S.OffsetTrace(trace)
+    w.resize(600, 180)
+    assert w.points() == [] and not w.grab().isNull()
+    trace.append((time.monotonic(), 1.5))
+    assert len(w.points()) == 1 and not w.grab().isNull()
