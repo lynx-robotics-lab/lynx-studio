@@ -6,7 +6,7 @@ from html import escape
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QEvent, Qt, QUrl
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFrame, QHBoxLayout, QPushButton, QSplitter, QVBoxLayout,
                                QWidget)
@@ -18,7 +18,7 @@ from ..viewport import VERTEX, pack
 from ..widgets import H, L, V, div, popup_menu, segments
 from .camera import ReplayCamera
 from .imu_strip import ImuStrip
-from .library import Library, clock, friendly_name, sync_badge
+from .library import WRITE_FAILED, Library, clock, friendly_name, session_saved, sync_badge
 from .player import HESAI, IMU_HALF_NS, LIVOX, Player
 from .timeline import Timeline
 from .transport import Transport
@@ -98,6 +98,7 @@ class ReplayScreen(QWidget):
         tr.cal.group.idClicked.connect(pl.set_calibration)
         pl.busyChanged.connect(self.set_busy)
         pl.opened.connect(self.on_opened)
+        pl.opened.connect(self.after_open)
         pl.frameShown.connect(self.on_frame)
         pl.playingChanged.connect(tr.set_playing)
         win.rigd.changed.connect(self.on_rigd)
@@ -208,6 +209,9 @@ class ReplayScreen(QWidget):
             none = self.library.ready and not self.library.rows
             what = ('none', 'No recording open', 'Record one, or choose a folder that has some.' if none else
                     'Pick one from the list on the right.')
+        elif not ix.n and ix.no_correction:
+            what = ('warn', "The Hesai frames can't be decoded", 'The correction file, hesai_correction.dat, is missing or '
+                    'unreadable, and there is no Livox data to show.')
         elif not ix.n:
             what = 'warn', 'No frames in this recording', 'There is nothing to play.'
         elif self.last_frame is None:
@@ -250,21 +254,59 @@ class ReplayScreen(QWidget):
         self.actions.add(self.folder_b, self.record_b)
 
     def open_folder(self):
-        if self.player.ix is not None:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.player.ix.path)))
+        ix = self.player.ix
+        if ix is not None and ix.path.is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(ix.path)))
+        else:
+            self.refresh_bar()  # says the folder is gone
 
     def on_rigd(self, v):
         path = str(Path(v['session_dir'])) if v['mode'] == 'record' and v['session_dir'] else None
         text = 'Back to recording' if v['mode'] == 'record' else 'Record another'
         if (path, text) != (self.recording, self.record_b.text()):
-            self.recording = path
+            ended, self.recording = self.recording, path
             self.record_b.setText(text)
             self.library.set_recording(path)
             self.refresh_bar()
+            if ended and ended != path:
+                self.read_again(ended)
+
+    def read_again(self, path):
+        """The recording into `path` has ended: if that folder is the open one, its index stops where it was opened, so
+        open it again, at the same moment, playing or paused as it was."""
+        pl, ix = self.player, self.player.ix
+        if pl.busy:  # what is being opened may be that folder, read half written: `after_open` sees to it
+            self.win.review_ended = path
+        elif ix is not None and str(ix.path) == path:
+            at = int(ix.master_host[pl.wanted[0]]) if pl.wanted and len(ix.master_host) else None
+            self.win.review_resume = path, at, pl.playing  # on the window: a theme rebuild may come in between
+            pl.open(ix.path)
+
+    def after_open(self, ix):
+        ended, self.win.review_ended = getattr(self.win, 'review_ended', None), None
+        resume, self.win.review_resume = getattr(self.win, 'review_resume', None), None
+        if self.player.ix is None:
+            return
+        path = str(self.player.ix.path)
+        # after the player has gone to the first frame, which it does once this signal has been handled
+        if ended == path:
+            QTimer.singleShot(0, self, lambda: self.read_again(path))
+        elif resume and resume[0] == path:
+            QTimer.singleShot(0, self, lambda: self.resume(ix, *resume[1:]))
+
+    def resume(self, ix, at, playing):
+        pl = self.player
+        if pl.ix is not ix:
+            return
+        if at is not None:
+            pl.seek_host(at)
+        if playing and self.win.stack.currentIndex() == 1:  # left meanwhile: playback stays paused
+            pl.play(True)
 
     def refresh_bar(self, *_):
         pl, ix = self.player, self.player.ix
-        self.folder_b.setEnabled(ix is not None and not pl.busy)
+        there = ix is not None and ix.path.is_dir()
+        self.folder_b.setEnabled(there and not pl.busy)
         if pl.busy:
             title, sub = 'Opening…', ''
         elif ix is not None:
@@ -273,12 +315,18 @@ class ReplayScreen(QWidget):
             except (OSError, ValueError):
                 meta = ix.meta
             title = friendly_name(str(meta.get('name') or ix.path.name))
-            if str(ix.path) == self.recording:
+            if not there:
+                sub = 'Its folder is no longer there.'
+            elif str(ix.path) == self.recording:
                 sub = 'It is still being recorded.'
-            elif str(meta.get('notes')).startswith(('write failed', 'setup failed')):
+            elif str(meta.get('notes')).startswith(WRITE_FAILED):
                 sub = 'Writing this recording failed. Check it before you use it.'
             elif sync_badge(meta)[0] == 'UNFINISHED':
                 sub = "This recording didn't finish. Check it before you use it."
+            elif not session_saved(ix.path, also=('import',)):  # stopped by an error, say
+                sub = "This recording didn't end cleanly. Check it before you use it."
+            elif not ix.n and ix.no_correction:
+                sub = "Nothing to play: hesai_correction.dat is missing or unreadable."
             elif not ix.n:
                 sub = 'It has no frames to play.'
             else:

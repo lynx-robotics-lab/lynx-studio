@@ -845,6 +845,7 @@ def test_a_recording_that_has_since_finished_is_not_called_unfinished(qapp, win,
     meta = json.loads((path / 'session.json').read_text())
     (path / 'session.json').write_text(json.dumps({**meta, 'stop_reason': 'user', 'ended_utc': '2026-11-25T12:00:03Z'}))
     win.rigd.changed.emit({**win.rigd.view(), 'mode': None, 'session_dir': None})
+    wait_until(qapp, lambda: not win.replay_player.busy)  # it is opened again, to read what was written
     assert bar(sc)[1] == 'Next, open it in Lynx Forge to make a map.'
 
 
@@ -889,3 +890,95 @@ def test_painting_the_timeline_does_not_grow_with_the_gaps(qapp, win):
     img = tl.grab().toImage()
     y = tl.lane_y('hesai')
     assert any(img.pixelColor(x, y) == QColor(theme.T['bad']) for x in range(int(tl.x(4000 * second)) - 2, int(tl.x(4000 * second)) + 5))
+
+
+
+
+
+# ---------------------------------------------------------------- fix round 1
+def growing(mini_session, folder):
+    """A session folder as it is while being recorded: the first half of each stream, no end time."""
+    copy_of(mini_session, folder, stop_reason=None, ended_utc=None)
+    for f in [*folder.glob('*.rpk'), *folder.glob('*.idx')]:
+        b = f.read_bytes()
+        f.write_bytes(b[:len(b) // 2])
+    return folder
+
+
+def finish(mini_session, folder):
+    """The same folder once rigd has written everything out."""
+    shutil.copytree(mini_session, folder, dirs_exist_ok=True)
+    meta = json.loads((folder / 'session.json').read_text())
+    (folder / 'session.json').write_text(json.dumps({**meta, 'stop_reason': 'user'}))
+
+
+def stopped(w):
+    return {**w.rigd.view(), 'mode': None, 'session_dir': None}
+
+
+def test_a_recording_that_ended_in_an_error_is_not_passed_on(qapp, win, mini_session, tmp_path):
+    sc = screen(win)
+    open_session(qapp, win, copy_of(mini_session, tmp_path / 'err', stop_reason='error', notes=''))
+    assert bar(sc)[1] == "This recording didn't end cleanly. Check it before you use it."
+    open_session(qapp, win, copy_of(mini_session, tmp_path / 'full', stop_reason='disk_full'))
+    assert bar(sc)[1] == 'Next, open it in Lynx Forge to make a map.'
+
+
+@pytest.mark.parametrize('playing', [False, True])
+def test_the_open_recording_is_read_again_when_it_finishes(qapp, win, mini_session, tmp_path, playing):
+    path = growing(mini_session, tmp_path / 'grow')
+    win.rigd.changed.emit(rec_view(win, path))
+    pl = open_session(qapp, win, path)
+    part = pl.ix.n
+    assert 0 < part < 31
+    pl.set_speed(0)  # 0.1x: playing moves a frame a second
+    pl.go(pl.ix.key(7))
+    wait_until(qapp, lambda: pl.shown == pl.wanted)
+    if playing:
+        pl.play(True)
+    finish(mini_session, path)
+    win.rigd.changed.emit(stopped(win))
+    wait_until(qapp, lambda: not pl.busy and pl.ix.n == 31 and pl.shown is not None and pl.shown[0] >= 7)
+    assert pl.shown[0] in (7, 8) and pl.playing is playing
+    assert screen(win).timeline.ix is pl.ix
+    pl.play(False)
+
+
+def test_a_recording_opened_before_its_first_frame_is_read_again(qapp, win, mini_session, tmp_path):
+    path = copy_of(mini_session, tmp_path / 'new', stop_reason=None, ended_utc=None, streams={})
+    for f in [*path.glob('*.rpk'), *path.glob('*.idx')]:
+        f.unlink()
+    win.rigd.changed.emit(rec_view(win, path))
+    pl = win.replay_player
+    pl.open(path)
+    wait_until(qapp, lambda: not pl.busy)
+    assert pl.ix.n == 0
+    finish(mini_session, path)
+    win.rigd.changed.emit(stopped(win))
+    wait_until(qapp, lambda: not pl.busy and pl.ix.n == 31 and pl.shown is not None)
+    assert not screen(win).message.isVisibleTo(screen(win))
+
+
+def test_an_open_recording_whose_folder_is_gone_says_so(qapp, win, mini_session, tmp_path):
+    sc = screen(win)
+    path = copy_of(mini_session, tmp_path / 'gone')
+    open_session(qapp, win, path)
+    shutil.rmtree(path)
+    sc.library.rescan()
+    wait_until(qapp, lambda: bar(sc)[1] == 'Its folder is no longer there.')
+    assert not sc.folder_b.isEnabled()
+
+
+def test_a_missing_correction_file_is_named(qapp, win, mini_session, tmp_path):
+    path = copy_of(mini_session, tmp_path / 'nocorr')
+    meta = json.loads((path / 'session.json').read_text())
+    (path / 'session.json').write_text(json.dumps({**meta, 'streams': {'hesai': meta['streams']['hesai']}}))
+    for f in (path / 'hesai_correction.dat', *path.glob('livox*')):
+        f.unlink()
+    pl, sc = win.replay_player, screen(win)
+    pl.open(path)
+    wait_until(qapp, lambda: not pl.busy)
+    assert pl.ix.n == 0 and pl.ix.no_correction
+    assert sc.message_head.title_l.text() == "The Hesai frames can't be decoded"
+    assert 'hesai_correction.dat' in sc.message_head.sub_l.text().replace('\u200b', '')
+    assert 'hesai_correction.dat' in bar(sc)[1]

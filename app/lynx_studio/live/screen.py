@@ -9,7 +9,6 @@ ZED points in 3D (View menu) adds each calibrated camera's newest depth preview 
 to the lidar view as a 'zed' layer in the image's colours: camera -> Livox through its T_cam_lidar, then -> Hesai through
 the lidar extrinsic, as the tap fuses the Livox. Ticking it turns DEPTH on for those cameras; depth older than
 ZED_STALE_S (lynx-zed pauses it while recording) is left out."""
-import json
 import re
 import time
 from dataclasses import replace
@@ -28,6 +27,7 @@ from ..calib.engine import apply, to_T
 from ..elements import btn, set_icon
 from ..icons import icon
 from ..replay.imu_strip import ImuStrip
+from ..replay.library import session_saved
 from ..replay.player import HESAI
 from ..replay.screen import timecode
 from ..theme import T
@@ -60,7 +60,6 @@ SOURCES = ('Both lidars', 'Hesai only', 'Livox only')  # the tap's sources 0, 1,
 COLOURS = (('flat', 'Sensor'), ('intensity', 'Intensity'), ('height', 'Height'))
 LOW_DISK_S = 1800  # under this much recording time left the bar warns (rigd's DISK_WARN_S)
 STOP_GUARD_S = 1.0  # the big button is disabled this long after a recording starts: a double click must not stop it
-CLEAN_STOPS = ('user', 'duration', 'disk_full')  # rigd's own stops; disk_full is its free-space guard
 LOSING_S = 3.0  # "losing data" stays this long after the lost count last grew
 REMEMBERED = ('Dropped frames', 'Link errors')  # row words for what was noted once and stays for the run
 STRIP = {'right': 360, 'bottom': 240}  # default strip size (px) beside / under the lidar view
@@ -226,17 +225,6 @@ def sync_warning(raw, streams, down, recording):
     if not all_synced(raw):
         return UNSYNCED[recording]
     return CLOCK_STOPPED[recording] if down else ''  # else a lidar is missing: the bar names it itself
-
-
-def session_saved(session_dir):
-    """session.json in `session_dir` proves the recording was written out: an end time, a clean stop reason and no failed
-    write. rigd writes the end time also when the last flush failed (rig-rec's `finish`), so that alone says nothing."""
-    try:
-        meta = json.loads((Path(session_dir) / 'session.json').read_text())
-        return bool(meta.get('ended_utc') and meta.get('stop_reason') in CLEAN_STOPS
-                    and not str(meta.get('notes')).startswith(('write failed', 'setup failed')))
-    except (OSError, ValueError, TypeError, AttributeError):
-        return False
 
 
 def hms(seconds):

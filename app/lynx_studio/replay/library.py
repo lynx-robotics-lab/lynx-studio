@@ -18,6 +18,8 @@ from .player import ptp_band, submit
 
 STREAM_LABELS = {'hesai': 'Hesai', 'livox_points': 'Livox', 'livox_imu': 'IMU'}
 SYNCED = ('ptp_synced', 'ptp_locked')
+CLEAN_STOPS = ('user', 'duration', 'disk_full')  # rigd's own stops; disk_full is its free-space guard
+WRITE_FAILED = ('write failed', 'setup failed')  # how rigd's notes begin when it could not write the recording
 NB = '\u00a0'
 # per `sync_badge` code: (state, what the code proves, in words). The sync states are each sensor's last, so nothing
 # here claims more than how the recording ended; a sensor that reported nothing is not said to be out of sync.
@@ -117,6 +119,18 @@ def lock_lost(folder):
         return False
     oks = [ok for _, _, ok in ptp_band([e for e in ev if isinstance(e, dict)], 1 << 63)[0]]
     return True in oks and False in oks[oks.index(True):]
+
+
+def session_saved(session_dir, also=()):
+    """session.json in `session_dir` proves the recording was written out: an end time, a clean stop reason (or one in
+    `also`) and no failed write. rigd writes the end time also when the last flush failed (rig-rec's `finish`), so that
+    alone says nothing."""
+    try:
+        meta = json.loads((Path(session_dir) / 'session.json').read_text())
+        return bool(meta.get('ended_utc') and meta.get('stop_reason') in (*CLEAN_STOPS, *also)
+                    and not str(meta.get('notes')).startswith(WRITE_FAILED))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
 
 
 def scan(root):
