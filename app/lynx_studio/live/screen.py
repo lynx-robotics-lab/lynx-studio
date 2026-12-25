@@ -9,6 +9,7 @@ ZED points in 3D (View menu) adds each calibrated camera's newest depth preview 
 to the lidar view as a 'zed' layer in the image's colours: camera -> Livox through its T_cam_lidar, then -> Hesai through
 the lidar extrinsic, as the tap fuses the Livox. Ticking it turns DEPTH on for those cameras; depth older than
 ZED_STALE_S (lynx-zed pauses it while recording) is left out."""
+import json
 import re
 import time
 from dataclasses import replace
@@ -17,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QUrl
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, QUrl
 from PySide6.QtWidgets import (QCheckBox, QLabel, QLineEdit, QPushButton, QSplitter, QStackedWidget,
                                QVBoxLayout, QWidget)
 
@@ -47,15 +48,22 @@ from .tap import IMU_WINDOW_NS
 
 DROPOUT_S = 1.0  # no data for longer than this is a dropout (rigd's own event threshold is 250 ms)
 STALE_STATUS_S = 3.0  # a status older than this is not "now": the gap is measured to the wall clock instead
-UNSYNCED_WARNING = 'Recording without sync: the lidars\' timestamps don\'t match'
+# the Record bar's line about the clocks: (before a recording, during one)
+UNSYNCED = ("The clocks aren't in sync. This recording's timestamps will be marked unsynced.",
+            "Not in sync: this recording's timestamps are marked unsynced.")
+CLOCK_STOPPED = ("The shared clock has stopped: the lidars' clocks will drift apart.",
+                 "The shared clock has stopped: the lidars' clocks are drifting apart.")
+SYNC_WORDS = {'PTP LOCKED': 'PTP locked', 'SYNC UNKNOWN': 'Unknown', 'UNSYNCED': 'Not synced', 'SYNCED': 'Synced',
+              'UNKNOWN': 'Unknown'}
 VIEWERS = ('Lidar and cameras', 'Cameras', 'IMU')
 SOURCES = ('Both lidars', 'Hesai only', 'Livox only')  # the tap's sources 0, 1, 2
 COLOURS = (('flat', 'Sensor'), ('intensity', 'Intensity'), ('height', 'Height'))
 LOW_DISK_S = 1800  # under this much recording time left the bar warns (rigd's DISK_WARN_S)
-STOP_GUARD_S = 1.0  # the big button ignores clicks this long after a recording starts: a double click must not stop it
+STOP_GUARD_S = 1.0  # the big button is disabled this long after a recording starts: a double click must not stop it
 LOSING_S = 3.0  # "losing data" stays this long after the lost count last grew
 STRIP = {'right': 360, 'bottom': 240}  # default strip size (px) beside / under the lidar view
 MAX_PROJECTED = 80_000
+POINT_NAMES = {'hes': 'Hesai', 'liv': 'Livox', 'zed': 'ZED'}  # the point layers, on the status card
 ZED_MAX_M = 10.0  # ZED points shown up to this depth (stereo error grows with z^2)
 ZED_STEP = 2  # every 2nd pixel of the <= 640 px depth preview: ~50 k points a camera
 ZED_STALE_S = 1.0
@@ -160,17 +168,8 @@ def livox_sync(s):
     return {'ptp_synced': 'SYNCED', 'ptp_locked': 'SYNCED', 'unsynced': 'UNSYNCED'}.get(st, 'UNKNOWN'), st in ('ptp_synced', 'ptp_locked')
 
 
-def words(text):
-    """A sync state's text in sentence case."""
-    for a, b in (('PTP LOCKED', 'PTP locked'), ('SYNC UNKNOWN', 'Unknown'),
-                 ('UNSYNCED', 'Not synced'), ('SYNCED', 'Synced'), ('UNKNOWN', 'Unknown')):
-        if text.startswith(a):
-            return b
-    return text
-
-
 def can_record(v):
-    """Whether Record (or Stop) does something: the window's `rec_btn`, Ctrl+R and the big button share it."""
+    """Whether the window's `rec_btn` and Ctrl+R record (or stop). The big button also records with the sensors stopped."""
     return v['state'] == 'running' and v['mode'] in ('preview', 'record')
 
 
@@ -197,6 +196,24 @@ def all_synced(raw):
     return bool(h or l) and (not h or hesai_sync(h)[2]) and (not l or livox_sync(l)[1])
 
 
+def sync_warning(raw, streams, down, recording):
+    """What is wrong with the clocks of the running lidars, in a sentence ('' when nothing is). `down`: the shared clock
+    (ptp4l) has stopped, which the lidars themselves do not report while they are still locked."""
+    if not any(stream in streams for stream, *_ in LIDAR_STREAMS):
+        return ''
+    if not all_synced(raw):
+        return UNSYNCED[recording]
+    return CLOCK_STOPPED[recording] if down else ''
+
+
+def session_saved(session_dir):
+    """rigd closed the recording in `session_dir` (its session.json has an end time)."""
+    try:
+        return bool(session_dir and json.loads((Path(session_dir) / 'session.json').read_text()).get('ended_utc'))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def hms(seconds):
     s = max(0, int(seconds))
     return f'{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}'
@@ -215,9 +232,12 @@ def human_bytes(n):
 
 
 def eta_text(s):
+    """The recording time left, rounded down."""
     if s is None:
         return ''
-    n, unit = (round(s / 3600), 'hour') if s >= 3600 else (max(1, round(s / 60)), 'minute')
+    if s < 60:
+        return 'room for less than a minute'
+    n, unit = (int(s // 3600), 'hour') if s >= 3600 else (int(s // 60), 'minute')
     return f'room for about {n} {unit}{"" if n == 1 else "s"}'
 
 
@@ -312,6 +332,8 @@ class LiveScreen(QWidget):
 
         # floating over the lidar view; in a row above the other viewers
         self.card = StatusCard()
+        self.card.set_open(getattr(win, 'live_card_open', True))
+        self.card.toggled.connect(lambda on: setattr(win, 'live_card_open', on))
         self.card.resized.connect(self.place_floating)
         self.box = segments([])
         self.colour_b, self.presets = add_view_buttons(self.box, self.view, self.colour_menu)
@@ -345,6 +367,7 @@ class LiveScreen(QWidget):
         self.alert_box.layout().setStretch(1, 1)
         self.alert_box.hide()
         self.build_bar()
+        self.options_btn.setChecked(getattr(win, 'live_options', False))
 
         middle = H(V(self.top_row, self.pages, spacing=0, margins=(0, 0, 0, 0)), self.side, spacing=0, margins=(0, 0, 0, 0))
         middle.setStretch(0, 1)
@@ -418,7 +441,7 @@ class LiveScreen(QWidget):
 
     def place_floating(self):
         """The card top left of the lidar view and the controls top right; a narrow view puts the card under them. A view
-        too low for the whole card folds it."""
+        too low for the whole card folds it; opened there it scrolls."""
         if self.pages.currentIndex():
             return
         view, card, box = self.view, self.card, self.box
@@ -427,6 +450,7 @@ class LiveScreen(QWidget):
         box.move(max(16, view.width() - box.width() - 16), 16)
         y = 16 if 16 + card.width() + 8 <= box.x() else box.geometry().bottom() + 9
         card.set_compact(y + card.full_height() + 8 > view.height())
+        card.set_room(view.height() - y - 8)
         card.move(16, y)
         for b in (self.show_lidar, self.hide_lidar):
             b.adjustSize()
@@ -448,6 +472,7 @@ class LiveScreen(QWidget):
             self.top.insertWidget(0, self.card, 0, Qt.AlignTop)
             self.top.addWidget(self.box, 0, Qt.AlignTop)
             self.card.set_compact(True)
+            self.card.set_room(None)  # in the row, it takes what it needs
         self.top_row.setVisible(not lidar)
         for w in (self.card, self.box):
             w.show()
@@ -597,7 +622,7 @@ class LiveScreen(QWidget):
 
     # ---------------------------------------------------------------- layout
     def build_bar(self):
-        self.bar = bar = RecordBar(UNSYNCED_WARNING)
+        self.bar = bar = RecordBar()
         self.elapsed, self.size, self.eta, self.sync_warn = bar.elapsed, bar.size, bar.eta, bar.sync_warn
         self.sensors_btn = btn('Start sensors', 'primary', large=True)
         self.sensors_btn.clicked.connect(self.toggle_preview)
@@ -605,16 +630,18 @@ class LiveScreen(QWidget):
                                large=True)
         self.options_btn.setCheckable(True)
         self.options_btn.toggled.connect(self.side.setVisible)
+        self.options_btn.toggled.connect(lambda on: setattr(self.win, 'live_options', on))
         self.name = QLineEdit(getattr(self.win, 'live_name', 'session'))
         self.name.setPlaceholderText('Name this recording')
         self.name.setAccessibleName('Recording name')
         self.name.setFixedSize(240, 52)
         self.name.textChanged.connect(self.name_changed)
+        self.name.setToolTip("Recording name: the recording's folder is named after it")
         self.rec = btn('  Record', 'rec', large=True)
         self.rec.setIconSize(QSize(16, 16))
         self.rec.setFixedWidth(210)  # Record and Stop and save fill the same place
-        self.rec.clicked.connect(self.rec_clicked)
-        bar.add(self.options_btn, self.sensors_btn, self.name, self.rec)
+        self.rec.clicked.connect(lambda: self.toggle_record())
+        bar.add(self.sensors_btn, self.options_btn, self.name, self.rec)
 
     # ---------------------------------------------------------------- actions
     def name_changed(self, text):
@@ -643,12 +670,6 @@ class LiveScreen(QWidget):
         else:
             self.rigd.start('preview')
 
-    def rec_clicked(self):
-        """The big button: `toggle_record`, except for the second click of a double click that started the recording."""
-        if self.v['mode'] == 'record' and time.monotonic() - self.started_at < STOP_GUARD_S:
-            return
-        self.toggle_record()
-
     def toggle_record(self):
         if self.v['mode'] == 'record':
             self.rigd.stop()
@@ -671,12 +692,15 @@ class LiveScreen(QWidget):
         state, mode = v['state'], v['mode']
         rec = mode == 'record'
         if rec and state == 'running' and not was_recording_run:
-            self.started_at = time.monotonic()
+            self.started_at = time.monotonic()  # Stop stays disabled for a moment: a double click on Record must not stop
+            QTimer.singleShot(int(STOP_GUARD_S * 1000) + 20, self, self.refresh_rec)
+        self.follow_recording(v)
         self.cams_ws.set_recording(rec)
         self.set_recording_views(rec and state == 'running')
         busy = state in ('starting', 'stopping')
         run = state == 'running'
         self.show_sensors(raw, run)
+        self.show_recorded(raw, rec)
 
         # options: what is locked while recording
         self.locked.setVisible(rec)
@@ -697,7 +721,7 @@ class LiveScreen(QWidget):
         msg = v['message'] or self.tap.error or ''
         self.alert_box.setVisible(bool(msg))
         if v['message']:
-            short, step = trouble(v['message'])
+            short, step = self.trouble_of(v)
             detail = v.get('detail') or ''
             log = getattr(self.rigd, 'log', None)
             self.alert.setText(f"<b>{esc(short)}.</b> {esc(step)}" + (f"<br><span style='color:{T['fg3']}'>{esc(detail[:300])}</span>" if detail else '')
@@ -709,6 +733,38 @@ class LiveScreen(QWidget):
         self.header(v)
         self.refresh_view()
         self.refresh_bar(*self.refresh_card())
+
+    def follow_recording(self, v):
+        """Remember that the run is a recording, so that one which ends by itself is not called a failed sensor start."""
+        win, run = self.win, getattr(self.win, 'rec_run', None)
+        if v['mode'] == 'record':
+            win.rec_run = {'dir': v['session_dir'] or (run or {}).get('dir'), 'ran': (run or {}).get('ran') or v['state'] == 'running'}
+            win.rec_died = None
+        elif v['state'] == 'failed':
+            if run:
+                win.rec_run, win.rec_died = None, {**run, 'saved': session_saved(run['dir'])}
+        else:
+            win.rec_run = win.rec_died = None
+
+    def trouble_of(self, v):
+        """(short, next step) for rigd's message; a recording that ran did not fail to start."""
+        short, step = trouble(v['message'])
+        if (getattr(self.win, 'rec_died', None) or {}).get('ran') and short == 'Recorder failed to start':
+            return 'Recorder stopped with an error', 'Press Record to start a new recording; the log has the details.'
+        return short, step
+
+    def show_recorded(self, raw, rec):
+        """The stream boxes: what is selected; while recording, what of it rigd's status says is being recorded (an SBG with
+        no port is left out)."""
+        selected = set(self.settings.streams)
+        live = rec and any(raw.get(k) for k in ('hesai', 'livox', 'sbg', 'zed'))
+        boxes = [(box, name in selected, raw.get(name.split('_')[0])) for name, box in self.stream_boxes.items()]
+        boxes += [(box, bool(set(zed_streams(serial)) & selected), (raw.get('zed') or {}).get(str(serial)))
+                  for serial, box in self.zed_boxes.items()]
+        for box, chosen, sensor in boxes:
+            box.blockSignals(True)  # not the user's choice: the settings stay as they are
+            box.setChecked(chosen and (not live or sensor is not None))
+            box.blockSignals(False)
 
     def watch_drops(self, raw, prev):
         """What lost data between two 1 Hz samples of one run: the lidars' counts, the cameras', the SBG's link errors."""
@@ -741,34 +797,42 @@ class LiveScreen(QWidget):
         self.h_lost.setText(lost(hs))
         self.l_lost.setText(lost(ls))
         text, off, locked = hesai_sync(hs) if hs else ('UNKNOWN', None, False)
-        self.h_state.setText(words(text))
+        self.h_state.setText(SYNC_WORDS[text])
         tint(self.h_state, ('ok' if locked else 'warn') if hs else None)
         self.h_off.setText('Unknown' if off is None else f'{off:+.2f}\u00a0µs')
         text, synced = livox_sync(ls) if ls else ('UNKNOWN', False)
-        self.l_sync.setText(words(text))
+        self.l_sync.setText(SYNC_WORDS[text])
         tint(self.l_sync, ('ok' if synced else 'warn') if ls else None)
 
     # ---------------------------------------------------------------- the status card
     def status_rows(self, raw):
-        """(rows of the status card, {row key: the words its headline uses}) for what is selected to record."""
-        now, rows, names = time.time(), [], {}
+        """(rows of the status card, {row key: the words its headline uses}, the selected sensors that are not there and so
+        are not recorded)."""
+        from ..progress import sbg_seen  # here: progress reads this module's health rules
+        now, rows, names, missing = time.time(), [], {}, []
         hz = self.last['hz'] if self.last else {}
         rate = lambda v: 'Unknown' if v is None else f'{v:.0f}\u00a0Hz'
         pts = lambda key: self.quality.rows[key, 'rate'][1].pts
-        streams = self.settings.streams
+        streams, health_of = self.settings.streams, stream_health(raw, self.grew, now)
         for key, name, who, hz_key in (('hesai', 'Hesai', 'the Hesai', 'hes'), ('livox_points', 'Livox', 'the Livox', 'liv'),
                                        ('livox_imu', 'Motion', 'the Livox motion sensor', 'imu')):
             if key not in streams:
                 continue
-            level, text, _ = stream_health(raw, self.grew, now)[key]
-            state = {'ok': 'ok', 'red': 'bad', 'off': 'off'}.get(level, 'warn')
+            level, text, _ = health_of[key]
+            state = {'ok': 'ok', 'red': 'bad'}.get(level, 'warn')
             rows.append((key, state, name, rate(hz.get(hz_key)) if level == 'ok' else text, pts(key)))
             names[key] = who
-        sbg = raw.get('sbg') or {}
-        if 'sbg' in streams and (sbg_detected(raw) or sbg):
-            names['sbg'] = 'the GPS'
+            sensor = 'Hesai' if key == 'hesai' else 'Livox'
+            if level == 'off' and sensor not in missing:
+                missing.append(sensor)
+        if 'sbg' in streams:
+            sbg, names['sbg'] = raw.get('sbg') or {}, 'the GPS'
+            seen = sbg_seen(self.win, self.v)
             if not sbg.get('connected'):
-                rows.append(('sbg', 'warn', 'GPS', 'Not connected', None))
+                there = seen or sbg_detected(raw)  # a port it could be on, or lost in this run: something is wrong
+                rows.append(('sbg', 'warn' if there else 'off', 'GPS', 'Not connected', None))
+                if not there:
+                    missing.append('GPS')
             elif 'sbg' in self.drops:
                 rows.append(('sbg', 'warn', 'GPS', 'Link errors', None))
             else:
@@ -784,6 +848,8 @@ class LiveScreen(QWidget):
             if st != 'running':
                 rows.append((key, 'bad' if st in ('stale', 'failed', 'stopped') else 'warn', name,
                              (st or 'not running').capitalize(), None))
+                if st in (None, 'failed', 'stopped'):
+                    missing.append(f'Camera {serial}')
             elif serial in self.drops:
                 rows.append((key, 'warn', name, 'Dropping frames', None))
             else:
@@ -800,21 +866,26 @@ class LiveScreen(QWidget):
                 rows.append(('lost', 'off', 'Lost data', 'Unknown', None))  # silence is not counted as loss
             else:
                 rows.append(('lost', 'ok', 'Lost data', 'None', None))
-        return rows, names
+        return rows, names, missing
 
     def headline(self, rows, names):
-        """(state, words): what is wrong, worst first, else that everything arrives."""
+        """(state, words): what is wrong, worst first, else what arrives."""
         v = self.v
         state, rec = v['state'], v['mode'] == 'record'
+        died = getattr(self.win, 'rec_died', None)
+        if died:
+            return 'bad', 'The recording stopped' if died['ran'] else 'The recording failed to start'
         if v['message']:
-            return 'bad', trouble(v['message'])[0]
+            return 'bad', self.trouble_of(v)[0]
+        if self.record_pending():
+            return 'off', 'Starting the recording…'
         if state == 'idle':
             return 'off', 'Sensors are stopped'
         if state == 'starting':
             return 'off', 'Starting sensors…'
         if state != 'running':
             return 'off', 'Saving the recording…' if rec else 'Stopping sensors…'
-        lidar = {'hesai', 'livox_points', 'livox_imu'}
+        lidar = [k for k, *_ in LIDAR_STREAMS]
         silent = [k for k, st, _, text, _ in rows if st == 'bad' and k != 'lost' and text != STALLED]
         if silent:
             if {'hesai', 'livox_points'} <= set(silent):
@@ -822,21 +893,35 @@ class LiveScreen(QWidget):
             return 'bad', f'No data from {names[silent[0]]}'
         if any(st == 'bad' for _, st, *_ in rows):
             return 'bad', 'Losing data'
-        for key, st, _, text, _ in rows:
-            if st == 'warn' and key != 'lost':
-                if text == 'Dropping frames':
-                    return 'warn', 'A camera is dropping frames'
-                if text == 'Link errors':
-                    return 'warn', 'Errors on the GPS link'
-                return 'warn', f"{'Waiting for' if key in lidar else 'No data from'} {names[key]}"
-        if not any(r[0] != 'lost' for r in rows):
+        warns = [(k, text) for k, st, _, text, _ in rows if st == 'warn']
+        absent = {k for k, text in warns if k in lidar and text == 'Not running'}
+        if 'hesai' in absent and len(absent) > 1:
+            return 'warn', 'The lidars are not running'
+        # the lidars first, then data lost earlier in this run (it stays lost), then the rest
+        for key, text in sorted(warns, key=lambda w: 0 if w[0] in lidar else 1 if w[0] == 'lost' else 2):
+            if key == 'lost':
+                return 'warn', 'Some data was lost'
+            if text == 'Dropping frames':
+                return 'warn', 'A camera is dropping frames'
+            if text == 'Link errors':
+                return 'warn', 'Errors on the GPS link'
+            who = names[key]
+            if text == 'Not running':
+                return 'warn', f'{who[0].upper()}{who[1:]} is not running'
+            return 'warn', f"{'Waiting for' if key in lidar else 'No data from'} {who}"
+        if all(st == 'off' or k == 'lost' for k, st, *_ in rows):
             return 'warn', 'No running sensor is selected'
+        if any(st == 'off' and k != 'lost' for k, st, *_ in rows):  # something selected is not there: not "everything"
+            here = [n for k, n in (('hesai', 'Hesai'), ('livox_points', 'Livox')) if k in names]
+            if here:
+                return 'ok', 'Both lidars are arriving' if len(here) == 2 else f'The {here[0]} is arriving'
+            return 'ok', 'Not everything is connected'
         return 'ok', 'Everything is arriving'
 
     def refresh_card(self):
-        """Fill the status card; (state, headline) for the bar."""
+        """Fill the status card; (state, headline, sensors not being recorded) for the bar."""
         raw, run = self.v['raw'], self.v['state'] == 'running'
-        rows, names = self.status_rows(raw) if run else ([], {})
+        rows, names, missing = self.status_rows(raw) if run else ([], {}, [])
         state, title = self.headline(rows, names)
         notes, foot = [], ''
         if run:
@@ -844,27 +929,59 @@ class LiveScreen(QWidget):
                 notes.append(esc(self.view.tag[1]))
             big, caption, _ = self.view.readout or ('', '', '')
             count = len(self.view.data)
+            each = ', '.join(f"{POINT_NAMES.get(name, name)} {len(xyz):,}" for name, xyz, *_ in self.view.layers)
             foot = '<br>'.join(x for x in (f'Last frame {big} {caption}' if big else '',
-                                           f'{count:,} points in view' if count else '') if x)
+                                           f'{count:,} points in view' if count else '', each if count else '') if x)
         self.card.set(state, title, rows, notes, foot)
         self.place_floating()
-        return state, title
+        return state, title, missing
 
     # ---------------------------------------------------------------- the bar
-    def refresh_bar(self, health_state, title):
+    def record_pending(self):
+        """Record was pressed and the preview is still going away."""
+        return (self.rigd.pending or ('',))[0] == 'record'
+
+    def refresh_rec(self):
+        """The big button: Record whenever rigd is not busy (it starts the sensors too), Stop and save while recording,
+        disabled for the first moment of a recording."""
+        v = self.v
+        rec = v['mode'] == 'record'
+        on = v['state'] not in ('starting', 'stopping') and not (rec and time.monotonic() - self.started_at < STOP_GUARD_S)
+        self.rec.setEnabled(on)
+        self.rec.setText('  Stop and save' if rec else '  Record')
+        ink = (T['on_acc'] if rec else '#ffffff') if on else T['fg4']
+        self.rec.setIcon(icon('stop' if rec else 'circle-dot', ink, 16, fill=ink))
+        restyle(self.rec, 'primary' if rec else 'rec')
+        self.rec.setToolTip(('Stop the recording and save it' if rec else 'Start recording') + '  (Ctrl+R)')
+
+    def refresh_bar(self, health_state, title, missing):
         """The bar's words and buttons for the state rigd is in; `health_state`, `title`: the status card's headline."""
         v, raw = self.v, self.v['raw']
         state, mode = v['state'], v['mode']
         rec, run, busy = mode == 'record', state == 'running', state in ('starting', 'stopping')
-        lidar = {'hesai', 'livox_points', 'livox_imu'} & set(self.settings.streams)
-        unsynced = bool(lidar) and run and (not all_synced(raw) or self.win.ptp_down())
+        sync = sync_warning(raw, self.settings.streams, self.win.ptp_down(), rec) if run else ''
+        died = getattr(self.win, 'rec_died', None)
+        away = ''
+        if run and missing:
+            many = len(missing) > 1
+            what = ', '.join(missing[:-1]) + ' and ' + missing[-1] if many else missing[0]
+            verb = "aren't" if many else "isn't"
+            here = 'connected' if missing == ['GPS'] else 'running'
+            then = f"{verb} being recorded" if rec else "won't be recorded"
+            away = f'{what} {verb} {here} and {then}.'
 
         sub = ''
         if rec:
             title = recording_name(v['session_dir'], self.name.text())
-            sub = {'starting': 'Starting the recording…', 'stopping': 'Saving the recording…'}.get(state, '')
+            sub = {'starting': 'Starting the recording…', 'stopping': 'Saving the recording…'}.get(state, away)
+        elif died:
+            sub = f'{self.trouble_of(v)[0]}.'
+            if died['ran']:
+                sub += ' What was recorded until then is saved.' if died['saved'] else ' Check in Review what was saved.'
+        elif self.record_pending():
+            title, sub = 'Starting the recording…', ''
         elif state == 'idle':
-            title, sub = 'Sensors are stopped', 'Start them to see the view and record.'
+            title, sub = 'Sensors are stopped', 'Record starts the sensors too.'
         elif state == 'failed':
             title, sub = 'The sensors failed to start', 'See the message above, then start them again.'
         elif state == 'starting':
@@ -872,15 +989,16 @@ class LiveScreen(QWidget):
         elif state == 'stopping':
             title, sub = 'Stopping sensors…', ''
         elif health_state == 'ok':
-            title, sub = 'Ready to record', 'Name it, press Record, then walk your route.'
+            title = 'Ready to record, without sync' if sync else 'Ready to record'
+            sub = away or ('' if sync else 'Name it, press Record, then walk your route.')
         else:
-            sub = 'You can record, but check this first.'
+            sub = away or 'You can record, but check this first.'
         self.bar.set_recording(rec)
         self.bar.set_text(title, sub)
-        if rec and v['session_dir']:
-            self.bar.title.setToolTip(str(v['session_dir']))
-        self.bar.sync_line.setVisible(unsynced)
-        self.bar.sub.setVisible(bool(sub) and not unsynced)
+        self.bar.title.setToolTip(str(v['session_dir'] or '') if rec else '')
+        self.bar.sync_warn.setText(sync)
+        self.bar.sync_line.setVisible(bool(sync))
+        self.bar.sub.setVisible(bool(sub))
 
         if rec and run:
             self.elapsed.setText(clock(elapsed(raw)))
@@ -899,22 +1017,17 @@ class LiveScreen(QWidget):
         on = mode == 'preview'
         self.sensors_btn.setText('Stop sensors' if on else 'Start sensors')
         restyle(self.sensors_btn, 'quiet' if on else 'primary')
-        self.bar.buttons.insertWidget(1 if on else 3, self.sensors_btn)  # the main button is the last one shown
-        self.rec.setVisible(mode is not None)
-        self.rec.setEnabled(can_record(v))
-        self.rec.setText('  Stop and save' if rec else '  Record')
-        ink = T['on_acc'] if rec else '#ffffff'
-        self.rec.setIcon(icon('stop' if rec else 'circle-dot', ink if can_record(v) else T['fg4'], 16,
-                              fill=ink if can_record(v) else T['fg4']))
-        restyle(self.rec, 'primary' if rec else 'rec')
-        self.rec.setToolTip(('Stop the recording and save it' if rec else 'Start recording') + '  (Ctrl+R)')
+        self.refresh_rec()
 
     def header(self, v):
         """Window header status and frame rates."""
         w, state, raw = self.win, v['state'], v['raw']
         red = [t for lvl, t in self.hl.values() if lvl == 'red']
+        died = getattr(w, 'rec_died', None)
         if state == 'failed' or (v['message'] and state == 'running'):
-            text, col = trouble(v['message'])[0], 'bad'
+            text, col = ('The recording stopped' if died and died['ran'] else self.trouble_of(v)[0]), 'bad'
+        elif self.record_pending():
+            text, col = 'Starting the recording…', 'off'
         elif state == 'idle':
             text, col = 'No sensors running', 'off'
         elif state != 'running':
@@ -928,7 +1041,7 @@ class LiveScreen(QWidget):
             down = self.win.ptp_down()  # locked lidars drift apart without it: that wins
             synced = all_synced(raw) and not down
             live = f"{n} sensor{'' if n == 1 else 's'} live"
-            text = 'Preview, data dropout' if red else f'{live}, PTP locked, ready to record' if synced else f'{live}, {"PTP not running" if down else "not synced"}'
+            text = 'Preview, data dropout' if red else f'{live}, clocks in sync, ready to record' if synced else f'{live}, {"PTP not running" if down else "not synced"}'
             col = 'bad' if red else 'ok' if synced else 'warn'
         hz = self.last['hz'] if self.last and state == 'running' else {}
         if hz:

@@ -159,7 +159,7 @@ class DepthPanel(QScrollArea):
     def set_valid(self, seen):
         """`seen`: preset name -> valid fraction last seen with it."""
         for k, lab in self.valid_labels.items():
-            lab.setText(f'{seen[k] * 100:.0f} %' if k in seen else '')
+            lab.setText(f'{seen[k] * 100:.0f} %' if k in seen else 'Unknown')
 
     def set_depth_live(self, on):
         """Snapshots need depth running."""

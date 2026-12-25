@@ -28,12 +28,12 @@ def _warn_icon():
 
 
 class RecordBar(ActionBar):
-    def __init__(self, unsynced_text):
+    def __init__(self):
         super().__init__()
         self.size, self.eta = tabular(L('', 'muted')), tabular(L('', 'muted'))
         self.low = _warn_icon()
         self.disk_line = _line(self.size, self.low, self.eta)
-        self.sync_warn = L(unsynced_text, 'note', color=T['warn'])
+        self.sync_warn = L('', 'note', color=T['warn'])
         self.sync_warn.setWordWrap(True)
         self.sync_line = QWidget()
         h = QHBoxLayout(self.sync_line)

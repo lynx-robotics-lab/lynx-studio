@@ -3,7 +3,7 @@ import time
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from ..elements import STATES
 from ..icons import icon
@@ -70,8 +70,10 @@ class Row(QFrame):
 
 class StatusCard(QFrame):
     """A headline with its icon; under it the rows, notes and a footer. The chevron folds it to the headline; `compact`
-    (no room, or a viewer that has no room for it) does the same without forgetting what the user chose."""
+    (no room, or a viewer that has no room for it) does the same without forgetting what the user chose; the chevron then
+    opens it for the moment, in the room there is (`set_room`), scrolling."""
     resized = Signal()
+    toggled = Signal(bool)  # the user's choice, open or folded
     WIDTH = 320
 
     def __init__(self):
@@ -79,11 +81,12 @@ class StatusCard(QFrame):
         self.setObjectName('float')
         self.setFixedWidth(self.WIDTH)
         self.open, self.compact, self.state, self.rows, self.filled = True, False, None, {}, False
+        self.peek, self.room = False, None  # opened although compact; px it may take (None: all it needs)
         self.icon, self.title = QLabel(), ElidedLabel('strong', Qt.ElideRight)
         self.fold = ibtn('chevron-up', 'Hide the details', 16, T['fg3'])
         self.fold.setAccessibleName('Show or hide the status details')
         self.fold.setIconSize(QSize(16, 16))
-        self.fold.clicked.connect(lambda: self.set_open(not self.open))
+        self.fold.clicked.connect(lambda: self.set_open(not self.expanded()))
         head = QHBoxLayout()
         head.setSpacing(10)
         head.addWidget(self.icon)
@@ -103,7 +106,13 @@ class StatusCard(QFrame):
         v.setContentsMargins(16, 10, 12, 12)
         v.setSpacing(4)
         v.addLayout(head)
-        v.addWidget(self.body)
+        self.scroll = QScrollArea()
+        self.scroll.setWidget(self.body)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setStyleSheet('QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }')
+        v.addWidget(self.scroll)
 
     def set(self, state, title, rows=(), notes=(), foot=''):
         """rows: (key, state, name, value, trace points or None), in the order shown."""
@@ -129,21 +138,39 @@ class StatusCard(QFrame):
         self.filled = bool(rows or notes or foot)
         self.fit()
 
+    def expanded(self):
+        return self.peek if self.compact else self.open
+
     def set_open(self, on):
-        self.open = on
-        self.fold.setIcon(icon('chevron-up' if on else 'chevron-down', T['fg3'], 16))
-        self.fold.setToolTip('Hide the details' if on else 'Show the details')
+        if self.compact:
+            self.peek = on
+        else:
+            self.open = on
+            self.toggled.emit(on)
         self.fit()
         self.resized.emit()
 
     def set_compact(self, on):
         if on != self.compact:
-            self.compact = on
+            self.compact, self.peek = on, False
+            self.fit()
+
+    def set_room(self, px):
+        if px != self.room:
+            self.room = px
             self.fit()
 
     def fit(self):
-        self.fold.setVisible(not self.compact)
-        self.body.setVisible(self.open and not self.compact and self.filled)
+        on = self.expanded()
+        self.fold.setIcon(icon('chevron-up' if on else 'chevron-down', T['fg3'], 16))
+        self.fold.setToolTip('Hide the details' if on else 'Show the details')
+        self.fold.setVisible(self.filled)  # nothing under the headline, nothing to open
+        self.scroll.setVisible(on and self.filled)
+        if on and self.filled:
+            need = self.body_height()
+            height = need if self.room is None else min(need, max(34, self.room - 58))
+            self.body.layout().setContentsMargins(0, 0, 10 if height < need else 0, 0)  # clear of the scroll bar
+            self.scroll.setFixedHeight(height)
         before = self.height()
         lay = self.layout()
         lay.activate()
@@ -151,6 +178,11 @@ class StatusCard(QFrame):
         if self.height() != before:
             self.resized.emit()
 
+    def body_height(self):
+        lay, w = self.body.layout(), self.WIDTH - 28
+        lay.activate()
+        return lay.totalHeightForWidth(w) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+
     def full_height(self):
         """What it needs unfolded."""
-        return 58 + (self.body.layout().totalSizeHint().height() if self.filled else 0)
+        return 58 + (self.body_height() if self.filled else 0)
