@@ -329,6 +329,24 @@ def test_camera_page_says_the_step_it_is_at(qapp, xdg, monkeypatch):
     page.on_done(('det', (None, None, None)))
     _wait(qapp, page)
     assert page.st.flow.result and page.head.title_l.text() == 'Solved from 7 poses' and main() == ['Use it']
+    page.busy = True
+    page.solve_b.click()  # kept for later: the result it will replace cannot be used meanwhile, nor its poses cleared
+    assert not page.accept_b.isEnabled() and not page.clear_b.isEnabled()
+    page.set_camera(32957407 + 1)
+    page.busy = False
+    page.set_camera(32957407)  # the kept solve is dropped with its poses
+    assert not page.solving and page.head.title_l.text() != 'Solving…' and not page.queued
+    page.st.flow = flow = None
+    page.poll()
+    _wait(qapp, page)
+    for yaw, pitch, c in ((25, 20, 1.6), (30, 0, 2.2), (-30, 0, 2.0), (0, 30, 2.3), (0, -30, 2.2), (25, 25, 2.4),
+                          (-25, -25, 1.8)):
+        R1, t1 = pose(yaw, pitch, 0, (0.1, 0, c))
+        page.st.flow.poses.append({'R': R1, 't': t1, 'points': lidar_cloud(R1, t1, rng, 400)[:400], 'n_points': 400,
+                                   'rings': None})
+    page.refresh()
+    page.solve_b.click()
+    _wait(qapp, page)
     assert page.gap.value_l.text().endswith('mm') and page.odd.value_l.text() == 'None'
     assert not (xdg / 'lynx-studio' / 'calibration.json').exists()
 

@@ -245,8 +245,8 @@ class ScenePage(QWidget):
             row.set('off', 'Unknown', '')
         else:
             on, mode, warn = self.depth
-            row.set('warn' if warn or not on else 'ok', f'On, {mode}' if on else 'Off',
-                    '; '.join(warn) if on else 'Turn it on for this camera on the Record screen')
+            row.set('warn' if warn or not on else 'ok', 'On' if on else 'Off',
+                    '; '.join([mode, *warn]) if on else 'Turn it on for this camera on the Record screen')
         n = sum(len(f[1]) + (0 if f[2] is None else len(f[2])) for f in list(self.st.acc.frames))
         self.rows['pts'].set('ok' if n >= MIN_LIDAR else 'warn', f'{n:,}',
                              '' if n >= MIN_LIDAR else f'A view needs {MIN_LIDAR:,}: are the lidars running?')
@@ -368,7 +368,7 @@ class ScenePage(QWidget):
                 unsure = weak(r)
                 self.say('Solved, but the scene only just pins the pose down: check the overlay sits on the edges, or add '
                          'a view with the scene changed.' if unsure else
-                         'Solved. Check the overlay and the numbers, then accept.', 'warn' if unsure else 'ok')
+                         'Solved. Check the overlay and the numbers, then use it.', 'warn' if unsure else 'ok')
             else:
                 self.say(f'Solve failed: {ev[1]}', 'warn')
         if st.job.finished:
@@ -455,7 +455,8 @@ class ScenePage(QWidget):
         self.fit['match'].set('info', f"{100 * share:.0f}%", f"{r['good']:,} of {r['seen']:,} off the floor")
         self.fit['gap'].set('info', 'Unknown' if r['rms_mm'] is None else f"{r['rms_mm']:.1f}\u00a0mm")
         self.fit['agree'].set('warn' if r['agree'] < 3 else 'info', f"{r['agree']} of {r['starts']}")
-        self.fit['rival'].set('warn' if r['rival'] > 0.5 else 'info', f"{100 * r['rival']:.0f}% of the matches")
+        self.fit['rival'].set('warn' if r['rival'] > 0.5 else 'info', f"{100 * r['rival']:.0f}%",
+                              'Matches of a clearly different pose, against this one')
         g = r.get('gravity_deg')
         self.fit['gravity'].set('info' if g is not None else 'off', f'Within {g:.1f}°' if g is not None else 'Not used')
         self.res_l.setText(result_text(r))

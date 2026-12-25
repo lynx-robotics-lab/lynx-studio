@@ -500,8 +500,7 @@ class CalibScreen(QWidget):
         self.status.setVisible(bool(st.msg[0]))
         tint(self.status, st.msg[1])
         self.progress_bar.setVisible(busy)
-        if not busy:
-            self.progress_bar.setValue(0)
+        self.progress_bar.setValue(int(st.progress[0] * 100) if busy else 0)
         self.missing.setVisible(bool(missing))
         if missing:
             self.missing.set('warn', 'Not ready to start', missing[0])
@@ -583,7 +582,7 @@ class CalibScreen(QWidget):
         st, run = self.st, self.st.run
         ok = run is not None
         for b in (self.accept_b, self.reject_b):
-            b.setEnabled(ok)
+            b.setEnabled(ok and not busy)  # not while a new run is about to replace the result
             b.setVisible(ok)
         self.reject_b.setText('Discard it' if ok and was is None else 'Keep the old one')
         self.run_btn.setEnabled(busy or not missing)

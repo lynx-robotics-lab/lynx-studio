@@ -419,6 +419,19 @@ def test_the_step_tile_says_a_result_is_waiting(qapp, xdg):
     win.close()
 
 
+def test_a_result_cannot_be_used_while_a_new_run_replaces_it(qapp, xdg):
+    win, scr = build(qapp, xdg)
+    result(scr, 0.61, 0.16)
+    scr.st.collect = {'hes': [], 'liv': [], 't': time.monotonic()}  # "Run again" from the live view
+    scr.refresh()
+    assert not scr.accept_b.isEnabled() and not scr.reject_b.isEnabled() and scr.run_btn.text() == 'Cancel'
+    scr.accept_b.click()
+    assert saved_file(xdg) is None
+    scr.run_btn.click()
+    assert scr.accept_b.isEnabled() and scr.reject_b.isEnabled()
+    win.close()
+
+
 def test_a_failed_save_keeps_the_result_and_says_so_in_the_bar(qapp, xdg, monkeypatch):
     from lynx_studio import calibration
     win, scr = build(qapp, xdg)

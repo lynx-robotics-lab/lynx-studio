@@ -171,7 +171,7 @@ class CamLidarPage(QWidget):
             return
         if self.st.serial is not None:
             CF.full_res(self.st.serial, False)
-        self.st.serial, self.st.flow, self.queued = serial, None, None
+        self.st.serial, self.st.flow, self.queued, self.solving = serial, None, None, False
         self.no_image = True
         self.image.set_image(None, f'ZED {serial}: waiting for its image')
         for row in self.seen.values():
@@ -203,7 +203,7 @@ class CamLidarPage(QWidget):
 
     def edit_board(self):
         if BoardDialog(self, self.settings).exec() == QDialog.Accepted:
-            self.st.flow, self.queued = None, None  # a new board starts a new set of poses
+            self.st.flow, self.queued, self.solving = None, None, False  # a new board starts a new set of poses
             self.refresh()
 
     def clear(self):
@@ -309,7 +309,7 @@ class CamLidarPage(QWidget):
         if isinstance(r, Exception):
             self.say(plain_error(r) if tag != 'solve' else str(r), 'warn')
         elif tag == 'solve':
-            self.say('Solved. Check the result, then accept.', 'ok')
+            self.say('Solved. Check the result, then use it.', 'ok')
         else:
             img, d, cap = r
             if d is not None:
@@ -398,10 +398,10 @@ class CamLidarPage(QWidget):
         res = f.result if f else None
         ready = bool(cov and cov['can_solve'])
         self.capture_b.setEnabled(bool(f) and not self.solving)
-        self.clear_b.setEnabled(bool(poses))
+        self.clear_b.setEnabled(bool(poses) and not self.solving)
         self.solve_b.setEnabled(ready and not self.solving)
-        self.accept_b.setEnabled(res is not None)
-        self.reject_b.setEnabled(res is not None)
+        self.accept_b.setEnabled(res is not None and not self.solving)
+        self.reject_b.setEnabled(res is not None and not self.solving)
         self.drop_b.setEnabled(bool(res and res['outliers']))
         self.refresh_figures(res)
         self.refresh_step(poses, ready, res)
