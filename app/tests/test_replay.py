@@ -846,3 +846,46 @@ def test_a_recording_that_has_since_finished_is_not_called_unfinished(qapp, win,
     (path / 'session.json').write_text(json.dumps({**meta, 'stop_reason': 'user', 'ended_utc': '2026-11-25T12:00:03Z'}))
     win.rigd.changed.emit({**win.rigd.view(), 'mode': None, 'session_dir': None})
     assert bar(sc)[1] == 'Next, open it in Lynx Forge to make a map.'
+
+
+
+# ---------------------------------------------------------------- fix round 1
+def test_the_data_strips_are_named_dimmed_in_their_colour_and_all_in_the_legend(qapp, win, mini_session_gap):
+    open_session(qapp, win, mini_session_gap)
+    tl = screen(win).timeline
+    assert [n for n, _ in tl.lane_labels()] == ['Clock', 'Hesai', 'Livox', 'IMU']
+    tl.resize(420, tl.height())
+    qapp.processEvents()
+    entries = tl.legend_boxes()
+    assert [w for _, _, w in entries] == [w for _, w in tl.legend()] and {'Hesai', 'Livox', 'IMU'} <= {w for _, _, w in entries}
+    assert len({r.y() for r, _, _ in entries}) > 1 and all(r.right() <= 420 and r.bottom() <= tl.height() for r, _, _ in entries)
+    tl.set_playhead(tl.ix.t0)  # nothing played: each strip in its own dimmed colour
+    img = tl.grab().toImage()
+    at = tl.x(tl.ix.t0 + 300_000_000)
+    seen = [img.pixelColor(int(at), tl.lane_y(k)).name() for k in ('hesai', 'livox_points', 'livox_imu')]
+    assert len(set(seen)) == 3 and QColor(theme.T['edge']).name() not in seen
+
+
+def test_painting_the_timeline_does_not_grow_with_the_gaps(qapp, win):
+    tl = screen(win).timeline
+    second = 1_000_000_000
+    n = 8000
+    t = np.arange(n, dtype=np.int64) * second  # a run per frame
+
+    class Ix:
+        t0, t1, ptp = 0, n * second, []
+        host = {'hesai': t, 'livox_points': t, 'livox_imu': t}
+        dropouts = {'hesai': [(int(a) + second // 10, int(a) + second) for a in t], 'livox_points': [], 'livox_imu': []}
+    tl.set_index(Ix())
+    tl.resize(1000, tl.height())
+    tl.grab()
+    start = time.perf_counter()
+    for i in range(20):
+        tl.set_playhead(i * 100 * second)
+        tl.grab()
+    assert time.perf_counter() - start < 0.4
+    Ix.dropouts = {'hesai': [(4000 * second, 4000 * second + second // 10)], 'livox_points': [], 'livox_imu': []}
+    tl.set_index(Ix())  # one short gap in a long recording is still seen
+    img = tl.grab().toImage()
+    y = tl.lane_y('hesai')
+    assert any(img.pixelColor(x, y) == QColor(theme.T['bad']) for x in range(int(tl.x(4000 * second)) - 2, int(tl.x(4000 * second)) + 5))
