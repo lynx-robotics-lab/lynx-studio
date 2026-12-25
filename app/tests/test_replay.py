@@ -14,7 +14,7 @@ from PySide6.QtTest import QTest
 
 from lynx_studio import calibration, main_window as main_window_mod, theme
 from lynx_studio.main_window import MainWindow
-from lynx_studio.replay import library, player as P
+from lynx_studio.replay import library, player as P, screen as review
 from lynx_studio.settings import Settings
 
 EXTR = {'x': 0.1, 'y': -0.2, 'z': 0.3, 'roll': 0.01, 'pitch': -0.02, 'yaw': 1.37}
@@ -131,8 +131,8 @@ def test_open_and_step(qapp, win, mini_session):
     assert {name for name, *_ in f['layers']} == {'hes', 'liv'} and len(f['packed']) == sum(len(x) for _, x, _, _ in f['layers'])
     assert f['imu'] is not None and len(f['imu']['t_ns']) > 0
     sc = screen(win)
-    assert sc.view.readout[0] == '1' and sc.view.readout[1].startswith('FRAME / 31')
-    assert sc.view.readout[1].endswith('UTC · UNSYNCED')  # imported Hesai records carry sync 0: no PTP claim
+    assert sc.view.readout[0] == '1' and sc.view.readout[1].startswith('Frame 1 of 31')
+    assert sc.view.readout[1].endswith('UTC, unsynced')  # imported Hesai records carry sync 0: no PTP claim
 
 
 def test_livox_step_crosses_gap(qapp, win, mini_session_gap):
@@ -253,7 +253,7 @@ def test_fusion_without_calibration(qapp, win, mini_session):
     pl = open_session(qapp, win, mini_session)
     assert rigpy.Session(mini_session).calibration is None
     f = pl.last
-    assert f['uncalibrated'] and screen(win).view.tag[1] == 'UNCALIBRATED'
+    assert f['uncalibrated'] and screen(win).view.tag[1] == 'Uncalibrated'
     raw = np.concatenate([rigpy.Session(mini_session).read_frame('livox_points', j)['xyz'] for j in range(*f['key'][1:])])
     liv = dict((n, x) for n, x, _, _ in f['layers'])['liv']
     np.testing.assert_array_equal(liv, raw)  # identity
@@ -329,13 +329,13 @@ def test_failed_open_clears_session_and_names_folder(qapp, win, mini_session, tm
     lib.list.itemClicked.emit(lib.list.item(row[str(bad)]))
     wait_until(qapp, lambda: not pl.busy)
     assert pl.ix is None and pl.last is None and lib.marked() == -1  # nothing loaded, nothing marked
-    assert sc.view.tag == ('COULD NOT OPEN', bad.name, 'warn') and sc.view.readout[2] == 'warn'
+    assert sc.view.tag == ('Could not open', bad.name, 'warn') and sc.view.readout[2] == 'warn'
     assert len(sc.view.data) == 0 and sc.timeline.ix is None
     assert not sc.transport.next.isEnabled() and not sc.transport.play.isEnabled()
     pl.step(+1), pl.play(True)
-    assert pl.wanted is None and not pl.playing and sc.view.tag[0] == 'COULD NOT OPEN'
+    assert pl.wanted is None and not pl.playing and sc.view.tag[0] == 'Could not open'
     win.set_theme('White')  # a rebuild keeps the error
-    assert screen(win).view.tag == ('COULD NOT OPEN', bad.name, 'warn')
+    assert screen(win).view.tag == ('Could not open', bad.name, 'warn')
     lib = screen(win).library
     wait_until(qapp, lambda: lib.list.count() == 2)
     lib.list.itemClicked.emit(lib.list.item(row[str(good)]))
@@ -352,8 +352,8 @@ def test_no_correction_is_said_and_clock_not_utc(qapp, win, mini_session, tmp_pa
     sc = screen(win)
     sc.view.sourceChanged.emit(P.HESAI)
     wait_until(qapp, lambda: pl.shown == pl.wanted and pl.last['layers'] == [])
-    assert sc.view.tag == ('HESAI', 'NO CORRECTION FILE', 'warn')
-    assert sc.view.readout[1].endswith('UTC · PTP')  # this Livox's codes are 2: it agrees with the host within 10 ms
+    assert sc.view.tag == ('Hesai', 'No correction file', 'warn')
+    assert sc.view.readout[1].endswith('UTC, PTP')  # this Livox's codes are 2: it agrees with the host within 10 ms
     sc.view.sourceChanged.emit(P.FUSED)
 
 
@@ -448,7 +448,7 @@ def test_unsynced_livox_pairs_by_host_time(qapp, win, mini_session, mini_session
     f = pl.last
     assert 'liv' in dict((n, x) for n, x, _, _ in f['layers'])
     assert len(f['imu']['t_ns']) == 600 and f['imu']['t_ns'][0] < f['imu_t'] < f['imu']['t_ns'][-1]
-    assert screen(win).view.tag == ('LIVOX · PAIRED BY RECEIVE TIME', 'CLOCKS NOT ALIGNED · UNCALIBRATED', 'warn')
+    assert screen(win).view.tag == ('Livox, paired by receive time', 'Clocks not aligned, uncalibrated', 'warn')
     assert pl.next_key(f['key'], +1, P.LIVOX) == (11, 11, 12)  # Livox step snaps to the right Hesai frame
     d = tmp_path / mini_session_boot.name
     shutil.copytree(mini_session_boot, d)
@@ -524,7 +524,7 @@ def test_livox_source_says_no_data_in_gap(qapp, win, mini_session_gap):
     sc.view.sourceChanged.emit(P.LIVOX)
     pl.go(pl.ix.key(15))
     wait_until(qapp, lambda: pl.shown == pl.wanted and pl.shown == pl.ix.key(15))
-    assert pl.last['layers'] == [] and sc.view.tag == ('LIVOX', 'NO DATA IN THIS FRAME', 'fg3')
+    assert pl.last['layers'] == [] and sc.view.tag == ('Livox', 'No data in this frame', 'fg3')
     sc.view.sourceChanged.emit(P.FUSED)
 
 
@@ -551,7 +551,7 @@ def test_band_and_clock_follow_ptp_status_not_prefix_sync_change(qapp, win, mini
     pl = open_session(qapp, win, d)
     pl.go(pl.ix.key(15))  # inside the false unlock; the fixture's codes are 0, so only the band can say PTP
     wait_until(qapp, lambda: pl.shown == pl.wanted == pl.ix.key(15))
-    assert pl.last['clock'] == 'UTC · PTP' and screen(win).view.readout[1].endswith('UTC · PTP')
+    assert pl.last['clock'] == 'UTC · PTP' and screen(win).view.readout[1].endswith('UTC, PTP')
     assert library.describe(d)['badge'][0] == 'IMPORTED'
 
 
@@ -598,7 +598,7 @@ def test_livox_source_says_not_recorded(qapp, win, mini_session, tmp_path):
     sc = screen(win)
     sc.view.sourceChanged.emit(P.LIVOX)
     wait_until(qapp, lambda: pl.shown == pl.wanted and pl.last['layers'] == [])
-    assert sc.view.tag == ('LIVOX', 'NOT RECORDED', 'fg3')
+    assert sc.view.tag == ('Livox', 'Not recorded', 'fg3')
     sc.view.sourceChanged.emit(P.FUSED)
 
 
@@ -643,12 +643,70 @@ def test_open_marker_ignores_arrow_keys_and_rescans_on_show(qapp, win, mini_sess
     wait_until(qapp, lambda: lib.list.count() == 3)
 
 
+# ---------------------------------------------------------------- the Review screen's bar, rows, transport and messages
 def copy_of(mini_session, folder, **meta):
     """A copy of the fixture at `folder` with `meta` over its session.json (None drops a key)."""
     shutil.copytree(mini_session, folder)
     m = {**json.loads((mini_session / 'session.json').read_text()), **meta}
     (folder / 'session.json').write_text(json.dumps({k: v for k, v in m.items() if v is not None}))
     return folder
+
+
+def bar(sc):
+    return sc.actions.title.full, sc.actions.sub.full
+
+
+def rec_view(w, path):
+    return {**w.rigd.view(), 'state': 'running', 'mode': 'record', 'session_dir': str(path), 'raw': {}, 'pid': 1}
+
+
+def test_the_bar_names_the_recording_and_what_comes_next(qapp, win, mini_session, monkeypatch):
+    opened = []
+    monkeypatch.setattr(review.QDesktopServices, 'openUrl', lambda url: opened.append(url.toLocalFile()))
+    sc = screen(win)
+    assert bar(sc) == ('No recording open', 'Pick one from the list.') and not sc.folder_b.isEnabled()
+    assert sc.message.isVisibleTo(sc) and sc.message_head.title_l.text() == 'No recording open'
+    open_session(qapp, win, mini_session)
+    assert bar(sc) == ('mini', 'Next, open it in Lynx Forge to make a map.') and sc.folder_b.isEnabled()
+    assert not sc.message.isVisibleTo(sc)
+    sc.folder_b.click()
+    assert opened == [str(mini_session)]
+    assert sc.record_b.text() == 'Record another'
+    started = []
+    monkeypatch.setattr(win.rigd, 'start', lambda *a, **k: started.append(a))
+    sc.record_b.click()
+    assert win.stack.currentIndex() == 0 and not started  # it only goes to the Record screen
+    win.go(1)
+    win.rigd.changed.emit(rec_view(win, '/x/elsewhere'))
+    assert sc.record_b.text() == 'Back to recording'
+
+
+def test_the_bar_says_an_unfinished_failed_or_empty_recording(qapp, win, mini_session, tmp_path):
+    sc = screen(win)
+    open_session(qapp, win, copy_of(mini_session, tmp_path / 'cut', stop_reason=None, ended_utc=None))
+    assert bar(sc)[1] == "This recording didn't finish. Check it before you use it."
+    path = copy_of(mini_session, tmp_path / 'full', stop_reason='user', notes='write failed: no space')
+    open_session(qapp, win, path)
+    assert bar(sc)[1] == 'Writing this recording failed. Check it before you use it.'
+    win.rigd.changed.emit(rec_view(win, path))
+    assert bar(sc)[1] == 'It is still being recorded.'
+    empty = copy_of(mini_session, tmp_path / 'empty')
+    for f in empty.glob('*.rpk'):
+        f.unlink()
+    for f in empty.glob('*.idx'):
+        f.unlink()
+    meta = json.loads((empty / 'session.json').read_text())
+    (empty / 'session.json').write_text(json.dumps({**meta, 'streams': {}}))
+    pl = win.replay_player
+    pl.open(empty)
+    wait_until(qapp, lambda: not pl.busy)
+    assert pl.ix is not None and pl.ix.n == 0 and bar(sc)[1] == 'It has no frames to play.'
+    assert sc.message_head.title_l.text() == 'No frames in this recording'
+    pl.open(tmp_path / 'nowhere')
+    wait_until(qapp, lambda: not pl.busy)
+    assert bar(sc) == ('nowhere', "This recording couldn't be opened.") and not sc.folder_b.isEnabled()
+    assert sc.message_head.title_l.text() == "Couldn't open this recording"
+    assert 'nowhere' in sc.message_head.sub_l.text().replace('\u200b', '') and pl.error[1][:20] in sc.message.toolTip()
 
 
 def test_rows_say_the_clock_state_in_words(qapp, win, mini_session, tmp_path):
@@ -672,6 +730,9 @@ def test_rows_say_the_clock_state_in_words(qapp, win, mini_session, tmp_path):
         'f bad': "Can't be read"}
     assert rows['a good'].meta.full == '5 Dec 2026 09:17 UTC, 11\u00a0min 57\u00a0s, 4\u00a0MB'
     assert rows['a good'].toolTip() == 'Folder: 2026-12-05_09-17-25_a_good\nRecorded: Hesai, Livox, IMU'
+    win.rigd.changed.emit(rec_view(win, root / '2026-12-05_09-17-25_d_cut'))
+    words = [lib.list.itemWidget(lib.list.item(i)).words for i in range(6)]
+    assert 'Recording now' in words and "Recording didn't finish" not in words
 
 
 def test_search_and_an_empty_folder_say_so(qapp, win, tmp_path):
@@ -687,6 +748,72 @@ def test_search_and_an_empty_folder_say_so(qapp, win, tmp_path):
     assert lib.empty.text().startswith('No recordings found in this folder.')
 
 
+def test_choose_folder_and_enter_on_a_row(qapp, win, mini_session, tmp_path, monkeypatch):
+    lib, pl = screen(win).library, win.replay_player
+    wait_until(qapp, lambda: lib.list.count() == 1)
+    win.show()
+    win.activateWindow()
+    assert QTest.qWaitForWindowActive(win)
+    lib.list.setFocus()
+    QTest.keyClick(lib.list, Qt.Key_Return)
+    wait_until(qapp, lambda: pl.ix is not None and pl.shown is not None)
+    monkeypatch.setattr(library.QFileDialog, 'getExistingDirectory', lambda *a: str(tmp_path))
+    assert lib.choose.text() == 'Choose folder'
+    lib.choose.click()
+    assert lib.root == str(tmp_path) and pl.root == str(tmp_path)
+    sc = screen(win)
+    sc.record_b.setFocus()
+    QTest.keyClick(sc.record_b, Qt.Key_Return)  # Space plays here, so Enter presses the focused button
+    assert win.stack.currentIndex() == 0
+
+
+def test_time_frame_and_drop_downs(qapp, win, mini_session):
+    sc = screen(win)
+    tr = sc.transport
+    assert tr.time.text() == '' and tr.info.text() == ''
+    pl = open_session(qapp, win, mini_session)
+    assert tr.time.text().startswith('<b>0:00</b>') and 'of 0:03' in tr.time.text()
+    assert tr.info.text().startswith('Frame 1 of 31, ') and tr.info.text().endswith(' UTC, unsynced')
+    pl.last_frame()
+    wait_until(qapp, lambda: pl.shown == pl.wanted)
+    at = library.clock((pl.last['t_host'] - pl.ix.t0) / 1e9)  # where the last frame starts, not the end
+    assert at != '0:00' and tr.time.text().startswith(f'<b>{at}</b>') and tr.info.text().startswith('Frame 31 of 31, ')
+    assert (tr.step.text(), tr.speed.text(), tr.cal.text()) == ('Step: Fused', 'Speed: 1×', 'As recorded')
+    menu = tr.speed.build_menu()
+    assert [a.text() for a in menu.actions()][-1] == '8×'
+    menu.actions()[-1].trigger()
+    assert tr.speed.text() == 'Speed: 8×' and P.SPEEDS[pl.speed_i] == 8.0
+    tr.step.build_menu().actions()[2].trigger()
+    tr.cal.build_menu().actions()[1].trigger()
+    assert pl.step_mode == P.LIVOX and pl.cal_mode == P.LATEST and tr.cal.text() == 'Latest'
+    assert tr.play.text() == 'Play'
+    tr.play.click()
+    assert tr.play.text() == 'Pause'
+    pl.play(False)
+
+
+def test_view_menu_picks_the_lidar(qapp, win, mini_session):
+    sc, pl = screen(win), win.replay_player
+    open_session(qapp, win, mini_session)
+    acts = {a.text(): a for a in sc.build_view_menu().actions() if a.text()}
+    assert acts['Fused'].isChecked() and set(acts) >= {'Fused', 'Hesai', 'Livox'}
+    acts['Hesai'].trigger()
+    assert pl.source == P.HESAI
+    assert {a.text(): a.isChecked() for a in sc.build_view_menu().actions()}['Hesai']
+
+
+def test_messages_over_the_view_are_sentences_and_stay_whole(qapp, win, mini_session, tmp_path):
+    sc = screen(win)
+    open_session(qapp, win, mini_session)
+    assert sc.note.isVisibleTo(sc) and sc.note.title_l.text() == 'Fusion: uncalibrated' and sc.note.title_l.wordWrap()
+    assert not sc.view.hud  # nothing is painted over the points, where it could be cut
+    pl = win.replay_player
+    f = {**pl.last, 'error': 'x' * 30 + ' a very long reason that must all be readable'}
+    sc.on_frame(f)
+    assert sc.note.title_l.text() == "This frame couldn't be decoded"
+    assert sc.note.text_l.text().replace('\u200b', '').endswith('must all be readable')
+
+
 def test_the_timeline_says_what_is_at_a_moment(qapp, win, mini_session_gap):
     open_session(qapp, win, mini_session_gap)
     sc = screen(win)
@@ -698,3 +825,24 @@ def test_the_timeline_says_what_is_at_a_moment(qapp, win, mini_session_gap):
     assert tl.tip_at(tl.x(a), tl.lane_y('clock')).endswith('Hesai clock state unknown')
     words = [w for _, w in tl.legend()]
     assert 'No data (1 gap, 2.0 s)' in words and 'Clock unknown' in words and 'Livox' in words
+
+
+def test_no_camera_message_fits_the_pane(qapp, win):
+    cam = screen(win).camera
+    cam.serial, cam.note = '1', 'the playback process ended because of a very long reason ' * 3
+    cam.redraw()
+    assert cam.caption.wordWrap() and cam.caption.text().startswith('The playback process ended')
+    cam.serial = None
+
+
+def test_a_recording_that_has_since_finished_is_not_called_unfinished(qapp, win, mini_session, tmp_path):
+    """The open session's details date from when it was opened: the bar reads how the recording stands now."""
+    sc = screen(win)
+    path = copy_of(mini_session, tmp_path / 'live', stop_reason=None, ended_utc=None)
+    open_session(qapp, win, path)
+    win.rigd.changed.emit(rec_view(win, path))
+    assert bar(sc)[1] == 'It is still being recorded.'
+    meta = json.loads((path / 'session.json').read_text())
+    (path / 'session.json').write_text(json.dumps({**meta, 'stop_reason': 'user', 'ended_utc': '2026-11-25T12:00:03Z'}))
+    win.rigd.changed.emit({**win.rigd.view(), 'mode': None, 'session_dir': None})
+    assert bar(sc)[1] == 'Next, open it in Lynx Forge to make a map.'

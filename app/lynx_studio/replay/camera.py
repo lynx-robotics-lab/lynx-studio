@@ -9,15 +9,18 @@ PTP time follows; without PTP the lidar frame's host receive time is used).
 import os
 import struct
 import subprocess
+from html import escape
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QCheckBox, QComboBox, QVBoxLayout, QWidget
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtWidgets import QCheckBox, QComboBox, QSizePolicy, QVBoxLayout, QWidget
 
 from ..calib.camlidar_flow import K_of, apply_T, overlay
 from ..calib.engine import to_T
 from ..settings import app_dir, runtime_dir, zed_python
+from ..theme import T
 from ..widgets import H, L
 from ..zed import depth as zdepth
 from ..zed import playback, shm
@@ -72,9 +75,36 @@ def nearest(ts, t):
     return i if ts[i] - t < t - ts[i - 1] else i - 1
 
 
+class Picture(QWidget):
+    """The camera image (with the overlay already drawn in), scaled to fit; its caption is a label under it."""
+
+    def __init__(self):
+        super().__init__()
+        self.img = None
+        self.setMinimumSize(300, 100)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def set_image(self, a):
+        self.img = None
+        if a is not None:
+            h, w = a.shape[:2]
+            self.img = QImage(np.ascontiguousarray(a).data, w, h, w * 3, QImage.Format_BGR888).copy()
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(T['void']))
+        if self.img is not None:
+            k = min(self.width() / self.img.width(), self.height() / self.img.height())
+            w, h = self.img.width() * k, self.img.height() * k
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawImage(QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h), self.img)
+        p.end()
+
+
 class ReplayCamera(QWidget):
     """The camera panel. `set_session(ix, calibration)`, then `show_frame(f, extrinsic)` for every lidar frame; emits
-    `cloud(xyz, rgb)` (the 3D view's frame) when CAMERA IN 3D is on, `cloud(None, None)` when it goes off."""
+    `cloud(xyz, rgb)` (the 3D view's frame) when "Camera in 3D" is on, `cloud(None, None)` when it goes off."""
     cloud = Signal(object, object)
 
     def __init__(self):
@@ -93,13 +123,16 @@ class ReplayCamera(QWidget):
         self.cloud_b.setToolTip('The camera\'s depth (recomputed from the recording on the GPU) as a coloured cloud in the '
                                 '3D view, placed by the camera-lidar calibration')
         self.cloud_b.toggled.connect(self.toggle_cloud)
-        from ..calib.screen import CamImage  # here: calib.screen imports live.screen, which imports Replay
-        self.image = CamImage()
+        self.image = Picture()
+        self.caption = L('', 'meta', wrap=True)
+        self.caption.setTextInteractionFlags(Qt.TextSelectableByMouse)
         v = QVBoxLayout(self)
-        v.setContentsMargins(0, 0, 0, 0)
+        v.setContentsMargins(0, 8, 8, 0)
         v.setSpacing(6)
-        v.addLayout(H(L('CAMERA', 'meta'), self.pick, None, self.lidar_b, self.cloud_b, spacing=10))
+        v.addLayout(H(L('Camera', 'h'), self.pick, None, spacing=10))
+        v.addLayout(H(self.lidar_b, self.cloud_b, None, spacing=16))
         v.addWidget(self.image, 1)
+        v.addWidget(self.caption)
         self.timer = QTimer(self, interval=60, timeout=self.poll)
         self.beat = QTimer(self, interval=int(BEAT_S * 1000), timeout=self.heartbeat)
 
@@ -236,24 +269,31 @@ class ReplayCamera(QWidget):
                if len(xyz) and (name == 'liv' or (name == 'hes' and self.extrinsic))]  # an unfused Hesai has no Livox pose
         return apply_T(Vi, np.concatenate(pts)) if pts else np.empty((0, 3))
 
+    def say(self, text):
+        """The caption under the image, in a sentence; it wraps, so nothing is cut."""
+        self.caption.setText(escape(text[:1].upper() + text[1:], quote=False))
+
     def redraw(self):
         img = getattr(self, 'img', None)
         if self.serial is None:
-            return self.image.set_image(None, self.note or 'NO CAMERA')
+            self.image.set_image(None)
+            return self.say(self.note or 'No camera')
         if img is None:
-            return self.image.set_image(None, (self.note or 'OPENING THE CAMERA RECORDING…').upper())
+            self.image.set_image(None)
+            return self.say(self.note or 'Opening the camera recording…')
         text = f'ZED {self.serial}'
         if self.lag_ms is not None and abs(self.lag_ms) > FAR_MS:
-            text += f'  ·  NO CAMERA FRAME HERE: NEAREST {self.lag_ms / 1000:+.1f} S AWAY'
+            text += f', no camera frame here: the nearest is {self.lag_ms / 1000:+.1f}\u00a0s away'
         elif self.lag_ms is not None:
-            text += f'  ·  {self.lag_ms:+.0f} MS FROM THE LIDAR FRAME'
+            text += f', {round(self.lag_ms):+d}\u00a0ms from the lidar frame'
         if self.lidar_b.isChecked():
             K = self.K(img)
             if self.T is None or K is None:
-                text += '  ·  NOT CALIBRATED: NO LIDAR ON THE IMAGE'
+                text += '. Not calibrated, so no lidar on the image'
             else:
                 img = overlay(img, self.lidar_livox(), self.T, K)
         st = self.status() or {}
         if self.cloud_b.isChecked() and st.get('error'):
-            text += f"  ·  DEPTH: {st['error'][:60]}"
-        self.image.set_image(img, text.upper())
+            text += f". Depth: {st['error'][:200]}"
+        self.image.set_image(img)
+        self.say(text)
