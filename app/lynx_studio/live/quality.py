@@ -53,7 +53,7 @@ class Spark(QWidget):
         super().__init__()
         self.kind, self.pts = kind, deque()
         self.setFixedHeight(20)
-        self.setMinimumWidth(90)
+        self.setMinimumWidth(50)  # it stretches; this much fits the 340 px side pane
 
     def push(self, v, now=None):
         now = time.monotonic() if now is None else now
@@ -117,7 +117,7 @@ class QualityPanel(QWidget):
         imus.setContentsMargins(0, 0, 0, 0)
         imus.setSpacing(0)
         for i, (key, label, referenced) in enumerate(MARKERS):
-            mk = self.markers[key] = OrientationMarker(label, yaw_referenced=referenced)
+            mk = self.markers[key] = OrientationMarker(label, yaw_referenced=referenced, box=66)  # two fit the 340 px pane
             mk.setToolTip(MARKER_TIPS[key])
             imus.addWidget(mk, i // 2, i % 2)
         v = V(L('Data quality', 'h'), spacing=6, margins=(0, 0, 0, 0))

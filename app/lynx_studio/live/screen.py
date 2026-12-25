@@ -260,7 +260,8 @@ class LiveScreen(QWidget):
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setStyleSheet('QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }')
-        h.addWidget(panel(V(scroll, div(), pinned, spacing=0, margins=(0, 0, 0, 0)), 380, (20, 18, 6, 18)))
+        self.side = panel(V(scroll, div(), pinned, spacing=0, margins=(0, 0, 0, 0)), 380, (20, 18, 6, 18))
+        h.addWidget(self.side)
 
         # while recording the lidar view and the camera images are off (the recording gets the CPU); each comes back on a click
         self.recording, self.lidar_paused = False, False
@@ -285,6 +286,10 @@ class LiveScreen(QWidget):
     def showEvent(self, e):
         self.sync_cameras()  # cameras are configured on the Devices screen
         super().showEvent(e)
+
+    def resizeEvent(self, e):
+        self.side.setFixedWidth(340 if self.width() < 1400 else 380)  # the screen is as wide as the window
+        super().resizeEvent(e)
 
     def eventFilter(self, obj, e):
         """The saved divider goes on once the splitter is shown with its real size (on a hidden page Qt would rescale it)."""
@@ -634,8 +639,8 @@ class LiveScreen(QWidget):
         if hz:
             lost = sum((raw.get(k) or {}).get('lost', 0) for k in ('hesai', 'livox'))
             est = ' (estimated)' if any(s and not s.get('loss_exact') for s in (raw.get('hesai'), raw.get('livox'))) else ''
-            f = lambda k: f"{hz[k]:.1f}" if k in hz else 'unknown'
-            rates = f"Hesai {f('hes')} Hz, Livox {f('liv')} Hz, IMU {hz.get('imu', 0):.0f} Hz, {lost:,} packets lost{est}"
+            f = lambda k: f"{hz[k]:.1f} Hz" if k in hz else 'rate unknown'
+            rates = f"Hesai {f('hes')}, Livox {f('liv')}, IMU {hz.get('imu', 0):.0f} Hz, {lost:,} packets lost{est}"
         else:
             rates = ''
         if getattr(w, 'rates', None):

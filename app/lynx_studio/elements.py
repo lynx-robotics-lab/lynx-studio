@@ -1,7 +1,7 @@
 """The "Steps" design's shared elements: buttons, the step bar, the action bar, check rows, notes, disclosure rows and
 headlines. Lynx Studio uses the same file: import only theme, icons, fonts and widgets here.
 
-States are 'ok', 'warn', 'bad', 'off' and 'none' (no icon); a status is always an icon plus words."""
+States are 'ok', 'warn', 'bad', 'off' (not used), 'same' (unchanged), 'info' (just so) and 'none' (no icon); a status is always an icon plus words."""
 from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolTip,
@@ -15,7 +15,8 @@ from .widgets import ElidedLabel, H, L, V, segments, tabular
 __all__ = ['btn', 'StepBar', 'ActionBar', 'check_row', 'segments', 'note', 'disclosure', 'HeadLine']
 
 STATES = {'ok': ('check', 'ok', 'passed'), 'warn': ('alert', 'warn', 'needs attention'), 'bad': ('x', 'bad', 'failed'),
-          'off': ('circle-dot', 'fg3', 'not used'), 'none': (None, 'fg3', '')}
+          'off': ('circle-dot', 'fg3', 'not used'), 'none': (None, 'fg3', ''),
+          'info': ('circle-dot', 'fg3', ''), 'same': ('circle-dot', 'fg3', 'unchanged')}
 STEP_WORDS = {'todo': 'not done', 'done': 'done', 'warn': 'needs attention', 'live': 'live'}
 
 

@@ -145,17 +145,6 @@ def ibtn(name, tip='', size=18, color=None):
     return b
 
 
-def fbtn(name, text, tip, color=None):
-    """Footer button: icon plus short mono label (role `fb`)."""
-    b = QPushButton(' ' + text)
-    b.setObjectName('fb')
-    b.setIcon(icon(name, color or T['fg3'], 14))
-    b.setIconSize(QSize(14, 14))
-    b.setToolTip(tip)
-    b.setCursor(Qt.PointingHandCursor)
-    return b
-
-
 def scrolled(widget_or_layout, right=14):
     """A borderless vertical scroll area around `widget_or_layout` (for side columns taller than a laptop screen)."""
     from PySide6.QtWidgets import QScrollArea

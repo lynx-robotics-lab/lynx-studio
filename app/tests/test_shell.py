@@ -283,3 +283,22 @@ def test_header_status_is_an_icon_plus_words(qapp, xdg):
     assert win.status.text() == long and win.status.label.text() != long and win.status.toolTip() == f'{long}\nrates'
     assert win.minimumSizeHint().width() <= 1280
     win.close()
+
+
+def test_live_side_pane_is_narrower_under_1400_and_nothing_in_it_is_cut(qapp, xdg):
+    from PySide6.QtWidgets import QScrollArea
+    win = MainWindow(Settings())
+    win.go(0)
+    win.show()
+    lv = win.stack.widget(0)
+    for w, side in ((1600, 380), (1280, 340)):
+        win.resize(w, 720)
+        qapp.processEvents()
+        assert lv.side.width() == side
+    for lab, text in ((lv.l_imu, '1064'), (lv.l_sync, 'UNKNOWN'), (lv.h_pps, '3600'), (lv.h_off, '+19.00 µs')):
+        lab.setText(text)
+    qapp.processEvents()
+    area = lv.side.findChild(QScrollArea)
+    assert area.widget().minimumSizeHint().width() <= area.viewport().width()
+    win.close()
+

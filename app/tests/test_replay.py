@@ -175,7 +175,7 @@ def test_play_8x_advances(qapp, win, mini_session):
 
 
 # ---------------------------------------------------------------- timeline
-def test_timeline_shows_gap(qapp, win, mini_session_gap):
+def test_timeline_shows_gap(qapp, win, mini_session_gap, monkeypatch):
     pl = open_session(qapp, win, mini_session_gap)
     (a, b), = pl.ix.dropouts['livox_points']
     assert abs((b - a) / 1e9 - 2.0) < 0.05
@@ -191,6 +191,8 @@ def test_timeline_shows_gap(qapp, win, mini_session_gap):
     pl.seek_host(t_gap)
     wait_until(qapp, lambda: pl.shown == pl.wanted and pl.last['t_host'] <= t_gap)
     strip = screen(win).imu
+    # a trace colour nothing else on the strip has (the third axis is as grey as the "no data" text's antialiasing)
+    monkeypatch.setitem(theme.T, 'axes', ('#ff00ff',) * 3)
     strip.repaint()
     img = strip.grab().toImage()
     c = pl.last['imu_t']
@@ -205,8 +207,7 @@ def test_timeline_shows_gap(qapp, win, mini_session_gap):
                    for k in map(QColor, colors))
 
     def trace_at(x):
-        rows = (y for y in range(strip.height()) if abs(y - strip.height() // 2) > 8)  # not the text's band: its
-        return any(near(x, y, theme.T['axes']) for y in rows)  # antialiased grey is the third axis colour now
+        return any(near(x, y, theme.T['axes']) for y in range(strip.height()))
     assert trace_at(col(start + 200_000_000))  # control: data before the gap is drawn
     inside = [x for x in range(col(start + 600_000_000), col(start + 2_400_000_000)) if abs(x - col(c)) > 3]
     assert not any(trace_at(x) for x in inside)
