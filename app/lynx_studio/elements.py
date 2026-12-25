@@ -1,0 +1,348 @@
+"""The "Steps" design's shared elements: buttons, the step bar, the action bar, check rows, notes, disclosure rows and
+headlines. Lynx Studio uses the same file: import only theme, icons, fonts and widgets here.
+
+States are 'ok', 'warn', 'bad', 'off' and 'none' (no icon); a status is always an icon plus words."""
+from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolTip,
+                               QVBoxLayout, QWidget)
+
+from .fonts import SANS
+from .icons import icon
+from .theme import T
+from .widgets import ElidedLabel, H, L, V, segments, tabular
+
+__all__ = ['btn', 'StepBar', 'ActionBar', 'check_row', 'segments', 'note', 'disclosure', 'HeadLine']
+
+STATES = {'ok': ('check', 'ok', 'passed'), 'warn': ('alert', 'warn', 'needs attention'), 'bad': ('x', 'bad', 'failed'),
+          'off': ('circle-dot', 'fg3', 'not used'), 'none': (None, 'fg3', '')}
+STEP_WORDS = {'todo': 'not done', 'done': 'done', 'warn': 'needs attention', 'live': 'live'}
+
+
+ICON_GAP = 5  # added to the style's own 4 px between a button's icon and its words
+
+
+def set_icon(b, name, ink, size, words=True):
+    """Icon `name` on button `b`; with `words` beside it, the pixmap carries clear space on the side facing them (after
+    the icon, or before it on a right-to-left button)."""
+    gap = ICON_GAP if words else 0
+    pm = QPixmap((size + gap) * 2, size * 2)
+    pm.fill(Qt.transparent)
+    src = icon(name, ink, size).pixmap(size * 2, size * 2)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    p.drawPixmap(QRect((gap if b.layoutDirection() == Qt.RightToLeft else 0) * 2, 0, size * 2, size * 2), src)
+    p.end()
+    pm.setDevicePixelRatio(2)
+    b.setIcon(QIcon(pm))
+    b.setIconSize(QSize(size + gap, size))
+
+
+def btn(text, kind='', icon_name=None, tip='', large=False):
+    """A button. kind: '' outline, 'primary', 'rec', 'quiet', 'danger'; `large` for the action bar. An icon-only one
+    (text '') takes `tip` as its accessible name."""
+    b = QPushButton(text)
+    b.setObjectName(kind or 'outline')
+    b.setProperty('large', large)
+    if icon_name:
+        ink = {'primary': T['on_acc'], 'rec': '#ffffff', 'quiet': T['fg3'], 'danger': T['bad']}.get(kind, T['fg'])
+        set_icon(b, icon_name, ink, 19 if large else 17, bool(text))
+    b.setToolTip(tip)
+    if not text:
+        b.setAccessibleName(tip)
+    b.setFocusPolicy(Qt.TabFocus)  # the ring is for the keyboard: a click leaves none
+    b.setCursor(Qt.PointingHandCursor)
+    return b
+
+
+def _icon_label(size):
+    lab = QLabel()
+    lab.setFixedSize(size, size)
+    return lab
+
+
+def _show_state(lab, state):
+    name, tok, _ = STATES[state]
+    lab.setVisible(name is not None)
+    if name:
+        lab.setPixmap(icon(name, T[tok], lab.width()).pixmap(lab.width(), lab.width()))
+
+
+def _font(px, weight=QFont.Normal):
+    f = QFont(SANS)
+    f.setPixelSize(px)
+    f.setWeight(weight)
+    f.setFeature(QFont.Tag('tnum'), 1)  # percentages and times change in place
+    return f
+
+
+class StepTile(QPushButton):
+    """One step: a numbered circle (tick when done, triangle when it needs attention), the name, a muted line."""
+
+    def __init__(self, number, name):
+        super().__init__(name)
+        self.number, self.name, self.state, self.sub = number, name, 'todo', ''
+        self.setObjectName('step')
+        self.setCheckable(True)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)  # equal tiles: the text never widens the window
+        self.setFixedHeight(76)
+        self.setMinimumWidth(96)
+        self._describe()
+
+    def set(self, state, sub):
+        if (state, sub) != (self.state, self.sub):
+            self.state, self.sub = state, sub
+            self._describe()
+            self.update()
+
+    def _describe(self):
+        self.setAccessibleName(f'{self.name}, {self.sub}, {STEP_WORDS[self.state]}')
+
+    def sizeHint(self):
+        return QSize(200, 76)
+
+    def _places(self):
+        """(left margin, gap after the circle, width left for the texts)."""
+        pad, gap = (20, 14) if self.width() >= 200 else (12, 10)
+        return pad, gap, max(0, self.width() - pad - 28 - gap - 8)
+
+    def tip(self):
+        """The tooltip: the whole text of a line that was cut, then the tile's own."""
+        w = self._places()[2]
+        cut = [t for t, f in ((self.name, _font(15, QFont.DemiBold)), (self.sub, _font(13)))
+               if QFontMetrics(f).horizontalAdvance(t) > w]
+        return '\n'.join(cut + [self.toolTip()] if self.toolTip() else cut)
+
+    def event(self, e):
+        if e.type() == QEvent.ToolTip:
+            QToolTip.showText(e.globalPos(), self.tip(), self)
+            return True
+        return super().event(e)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        on, off = self.isChecked(), not self.isEnabled()
+        live = on and self.state == 'live'
+        over, down = self.underMouse() and not off, self.isDown()
+        fill = QColor(T['rec_fill' if live else 'acc_fill' if on else 'raised' if over or down else 'chrome'])
+        if down or (on and over):  # pressed, or hovering the current step: a shade, nothing moves
+            fill = QColor.fromRgbF(*(a * .85 + b * .15 for a, b in zip(fill.getRgbF()[:3], QColor(T['fg3']).getRgbF()[:3])))
+        ink = QColor('#ffffff' if live else T['on_acc' if on else 'fg4' if off else 'fg'])
+        p.setPen(Qt.NoPen)
+        p.setBrush(fill)
+        p.drawRoundedRect(QRectF(self.rect()), 14, 14)
+        pad, gap, w = self._places()
+        circle = QRectF(pad, self.height() / 2 - 14, 28, 28)
+        mark = None if on or off else {'done': 'ok', 'warn': 'warn'}.get(self.state)
+        if on:
+            p.setBrush(ink)
+            p.drawEllipse(circle)
+        else:
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(T[mark or ('line' if off else 'edge')]), 1.5))
+            p.drawEllipse(circle.adjusted(.75, .75, -.75, -.75))
+        if mark:
+            pm = icon(STATES[mark][0], T[mark], 16).pixmap(16, 16)
+            p.drawPixmap(int(circle.center().x() - 8), int(circle.center().y() - 8), pm)
+        else:
+            p.setPen(fill if on else QColor(T['fg4' if off else 'fg3']))
+            p.setFont(_font(13, QFont.DemiBold))
+            p.drawText(circle, Qt.AlignCenter, str(self.number))
+        x = circle.right() + gap
+        muted = QColor(ink)
+        if on:
+            muted.setAlphaF(.75)
+        elif not off:
+            muted = QColor(T['warn' if self.state == 'warn' else 'fg3'])
+        name_top = 18 if self.sub else 28  # alone, the name sits in the middle
+        for text, font, color, top in ((self.name, _font(15, QFont.DemiBold), ink, name_top),
+                                       (self.sub, _font(13), muted, 40)):
+            p.setFont(font)
+            p.setPen(color)
+            p.drawText(QRectF(x, top, w, 19), Qt.AlignLeft | Qt.AlignVCenter,
+                       QFontMetrics(font).elidedText(text, Qt.ElideRight, w))
+        if self.hasFocus():
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(T['acc_line']), 2))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 13, 13)
+        p.end()
+
+
+class StepBar(QWidget):
+    """A row of equal step tiles. `group` (exclusive) uses `ids`; connect `group.idClicked`. `tiles[id]` is a tile."""
+
+    def __init__(self, names, ids):
+        super().__init__()
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+        self.group, self.tiles = QButtonGroup(self), {}
+        for n, (name, i) in enumerate(zip(names, ids), 1):
+            self.tiles[i] = StepTile(n, name)
+            self.group.addButton(self.tiles[i], i)
+            h.addWidget(self.tiles[i], 1)
+        self.group.idToggled.connect(self._keep_tab_order)
+
+    def _keep_tab_order(self, *_):
+        for t in self.tiles.values():  # Qt leaves only the checked button of a group on Tab: every step is reachable
+            t.setFocusPolicy(Qt.TabFocus)
+
+    def set_step(self, step_id, state, sub):
+        """state: 'todo', 'done', 'warn' or 'live'."""
+        self.tiles[step_id].set(state, sub)
+
+
+class ActionBar(QFrame):
+    """The bar at the bottom of a screen: a title and a line under it, the actions on the right (main one last). While the
+    main button is disabled, the line says why."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(84)
+        self.title = ElidedLabel('bartitle', Qt.ElideRight)
+        self.sub = tabular(ElidedLabel('muted', Qt.ElideRight))
+        h = QHBoxLayout(self)
+        h.setContentsMargins(24, 0, 24, 0)
+        h.setSpacing(24)
+        h.addLayout(V(None, self.title, self.sub, None, spacing=2), 1)
+        self.buttons = H(spacing=12)
+        h.addLayout(self.buttons)
+
+    def set_text(self, title, sub=''):
+        self.title.set_full(title)
+        self.sub.set_full(sub)
+
+    def add(self, *buttons):
+        for b in buttons:
+            self.buttons.addWidget(b)
+
+
+class CheckRow(QFrame):
+    """An icon, a label (with an optional small line under it) and a muted value at the right; hairline under it."""
+
+    def __init__(self, state, label, value='', sub=''):
+        super().__init__()
+        self.setObjectName('checkrow')
+        self.setMinimumHeight(48)
+        self.label = label
+        self.icon = _icon_label(18)
+        self.sub_l = L('', 'meta', wrap=True)
+        self.value_l = tabular(L('', 'muted', wrap=True))
+        self.value_l.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 6, 0, 6)
+        h.setSpacing(12)
+        h.addWidget(self.icon)
+        h.addLayout(V(L(label, wrap=True), self.sub_l, spacing=1), 3)
+        h.addWidget(self.value_l, 2)
+        self.set(state, value, sub)
+
+    def set(self, state, value, sub=None):
+        self.state = state
+        _show_state(self.icon, state)
+        self.value_l.setText(value)
+        if sub is not None:
+            self.sub_l.setText(sub)
+            self.sub_l.setVisible(bool(sub))
+        self.setAccessibleName(', '.join(x for x in (self.label, value, STATES[state][2]) if x))
+
+
+def check_row(state, label, value='', sub=''):
+    return CheckRow(state, label, value, sub)
+
+
+class Note(QFrame):
+    """The message panel: an icon, a title and what to do about it."""
+
+    def __init__(self, state, title, text):
+        super().__init__()
+        self.setObjectName('notebox')
+        self.icon = _icon_label(20)
+        self.title_l, self.text_l = L('', 'strong', wrap=True), L('', 'muted', wrap=True)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(16, 14, 16, 14)
+        h.setSpacing(12)
+        h.addWidget(self.icon, 0, Qt.AlignTop)
+        h.addLayout(V(self.title_l, self.text_l, spacing=3), 1)
+        self.set(state, title, text)
+
+    def set(self, state, title, text):
+        self.state = state
+        _show_state(self.icon, state)
+        self.title_l.setText(title)
+        self.text_l.setText(text)
+
+
+def note(state, title, text):
+    return Note(state, title, text)
+
+
+class Disclosure(QWidget):
+    """A row with a chevron (`button`) that shows or hides `widget`."""
+
+    def __init__(self, title, widget):
+        super().__init__()
+        self.widget = widget
+        self.button = QPushButton()
+        self.button.setObjectName('disc')
+        self.button.setCheckable(True)
+        self.button.setAccessibleName(title)
+        self.button.setFocusPolicy(Qt.TabFocus)
+        self.button.setCursor(Qt.PointingHandCursor)
+        self.chevron = _icon_label(18)
+        h = QHBoxLayout(self.button)
+        h.setContentsMargins(0, 0, 0, 0)
+        label = QLabel(title)
+        for w in (label, self.chevron):
+            w.setAttribute(Qt.WA_TransparentForMouseEvents)
+        h.addWidget(label)
+        h.addStretch(1)
+        h.addWidget(self.chevron)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(8)
+        v.addWidget(self.button)
+        v.addWidget(widget)
+        self.button.toggled.connect(self._show)
+        self._show(False)
+
+    def set_open(self, on):
+        self.button.setChecked(on)
+
+    def _show(self, on):
+        self.widget.setVisible(on)
+        self.chevron.setPixmap(icon('chevron-up' if on else 'chevron-down', T['fg3'], 18).pixmap(18, 18))
+
+
+def disclosure(title, widget):
+    return Disclosure(title, widget)
+
+
+class HeadLine(QWidget):
+    """An icon plus a 30 px headline and a muted line under it."""
+
+    def __init__(self, state='none', title='', sub=''):
+        super().__init__()
+        self.icon = _icon_label(30)
+        self.title_l, self.sub_l = tabular(L('', 'headline', wrap=True)), tabular(L('', 'muted', wrap=True))
+        f = self.title_l.font()
+        f.setLetterSpacing(QFont.AbsoluteSpacing, -.6)  # QSS cannot
+        self.title_l.setFont(f)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(8)
+        v.addLayout(H(self.icon, self.title_l, spacing=12))
+        v.addWidget(self.sub_l)
+        v.itemAt(0).layout().setStretch(1, 1)
+        self.set(state, title, sub)
+
+    def set(self, state, title, sub=''):
+        self.state = state
+        _show_state(self.icon, state)
+        self.title_l.setText(title)
+        self.sub_l.setText(sub)
+        self.sub_l.setVisible(bool(sub))

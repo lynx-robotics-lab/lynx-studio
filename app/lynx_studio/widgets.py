@@ -1,8 +1,9 @@
 """Tiny layout helpers shared by every screen (from docs/ui-spec/preview2.py)."""
 import numpy as np
-from PySide6.QtCore import QPointF, QSize, Qt
-from PySide6.QtGui import QPolygonF
-from PySide6.QtWidgets import QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
+                               QSizePolicy, QVBoxLayout, QWidget)
 
 from .icons import icon
 from .theme import T
@@ -31,11 +32,11 @@ def steps(*items):
 
 
 class ElidedLabel(QLabel):
-    """Single-line label that shows `full` cut in the middle to fit (the whole text in a tooltip when it was cut)."""
+    """Single-line label that shows `full` cut (in the middle, or `mode`) to fit, the whole text in a tooltip when cut."""
 
-    def __init__(self, obj=None):
+    def __init__(self, obj=None, mode=Qt.ElideMiddle):
         super().__init__()
-        self.full = ''
+        self.full, self.mode = '', mode
         if obj:
             self.setObjectName(obj)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)  # never asks for the text's width
@@ -45,7 +46,7 @@ class ElidedLabel(QLabel):
         self._fit()
 
     def _fit(self):
-        shown = self.fontMetrics().elidedText(self.full, Qt.ElideMiddle, max(0, self.width()))
+        shown = self.fontMetrics().elidedText(self.full, self.mode, max(0, self.width()))
         self.setText(shown)
         self.setToolTip(self.full if shown != self.full else '')
 
@@ -89,12 +90,18 @@ def div(vertical=False):
     return f
 
 
-def toggles(names, checked=0, cb=None, disabled=()):
-    """Row of exclusive mono text toggles; `cb(index)` on click. The QButtonGroup is `w.group`."""
-    w = QWidget()
+def segments(names, checked=0, cb=None, disabled=()):
+    """The segmented control: exclusive choices in one rounded track; `cb(index)` on click. The QButtonGroup is
+    `w.group`, the track's layout `w.row` (to add to it)."""
+    w, track = QWidget(), QFrame()
+    track.setObjectName('segs')
+    w.row = QHBoxLayout(track)
+    w.row.setContentsMargins(4, 4, 4, 4)
+    w.row.setSpacing(0)
     h = QHBoxLayout(w)
     h.setContentsMargins(0, 0, 0, 0)
-    h.setSpacing(0)
+    h.addWidget(track)
+    h.addStretch(1)
     w.group = QButtonGroup(w)
     for i, n in enumerate(names):
         b = QPushButton(n)
@@ -103,11 +110,29 @@ def toggles(names, checked=0, cb=None, disabled=()):
         b.setChecked(i == checked)
         b.setEnabled(i not in disabled)
         w.group.addButton(b, i)
-        h.addWidget(b)
-    h.addStretch(1)
+        w.row.addWidget(b)
     if cb:
         w.group.idClicked.connect(cb)
     return w
+
+
+toggles = segments  # the name the screens use
+
+
+def tabular(w):
+    """Digits of one width in `w`, for numbers that change or line up (QSS keeps the feature)."""
+    f = w.font()
+    f.setFeature(QFont.Tag('tnum'), 1)
+    w.setFont(f)
+    return w
+
+
+def popup_menu(parent):
+    """A QMenu whose rounded corners are not filled in by its window."""
+    m = QMenu(parent)
+    m.setWindowFlags(m.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+    m.setAttribute(Qt.WA_TranslucentBackground)
+    return m
 
 
 def ibtn(name, tip='', size=18, color=None):
@@ -180,6 +205,8 @@ class ThemeSwitch(QPushButton):
         super().__init__()
         self.mode = mode
         self.setObjectName('themeswitch')
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAttribute(Qt.WA_Hover)
         self.setFixedSize(46, 24)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(f"{'Black' if mode == 'Black' else 'White'} mode — click for {'White' if mode == 'Black' else 'Black'}")
@@ -187,14 +214,13 @@ class ThemeSwitch(QPushButton):
         self.clicked.connect(lambda: on_toggle('White' if self.mode == 'Black' else 'Black'))
 
     def paintEvent(self, _e):
-        from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QColor, QPainter, QPen
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         dark = self.mode == 'Black'
-        p.setPen(QPen(QColor(T['edge']), 1))
-        p.setBrush(QColor(T['chrome']))
+        focus = self.hasFocus()
+        p.setPen(QPen(QColor(T['acc_line' if focus else 'edge']), 2 if focus else 1))
+        p.setBrush(QColor(T['raised' if self.isDown() or self.underMouse() else 'chrome']))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         # the other mode's icon, faint, on the free side
         d = r.height() - 6
