@@ -86,7 +86,7 @@ def qss(t=T):
 #chrome {{ background: {t['chrome']}; }}
 #depthpanel {{ background: {t['chrome']}; border-left: 1px solid {t['line']}; }}
 QToolTip {{ background: {t['chrome']}; color: {t['fg']}; border: 1px solid {t['edge']}; padding: 5px 8px; font-size: 13px; }}
-*::selection {{ background: {t['acc_fill']}; color: {t['on_acc']}; }}
+* {{ selection-background-color: {t['acc_fill']}; selection-color: {t['on_acc']}; }}  /* not the desktop's accent */
 
 QLabel#word {{ font-size: 17px; font-weight: 600; }}
 QLabel#status {{ font-size: 13px; color: {t['acc_ink']}; }}

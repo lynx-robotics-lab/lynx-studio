@@ -2,7 +2,7 @@
 headlines. Lynx Studio uses the same file: import only theme, icons, fonts and widgets here.
 
 States are 'ok', 'warn', 'bad', 'off' (not used), 'same' (unchanged), 'info' (just so) and 'none' (no icon); a status is always an icon plus words."""
-from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolTip,
                                QVBoxLayout, QWidget)
@@ -238,7 +238,8 @@ class CheckRow(QFrame):
         h.setContentsMargins(0, 6, 0, 6)
         h.setSpacing(12)
         h.addWidget(self.icon)
-        h.addLayout(V(L(label, wrap=True), self.sub_l, spacing=1), 3)
+        self.name_l = L(label, wrap=True)
+        h.addLayout(V(self.name_l, self.sub_l, spacing=1), 3)
         h.addWidget(self.value_l, 2)
         self.set(state, value, sub)
 
@@ -254,6 +255,63 @@ class CheckRow(QFrame):
 
 def check_row(state, label, value='', sub=''):
     return CheckRow(state, label, value, sub)
+
+
+class ClickRow(CheckRow):
+    """A check row that can be clicked, or Enter / Space when focused. `chevron`: it leads somewhere; its label stays
+    on one line and a long value wraps. `set_clickable(False)` makes it a plain row."""
+    clicked = Signal()
+
+    def __init__(self, state, label, value='', sub='', chevron=False):
+        super().__init__(state, label, value, sub)
+        self.down = False
+        if chevron:
+            mark = _icon_label(18)
+            mark.setPixmap(icon('chevron-right', T['fg3'], 18).pixmap(18, 18))
+            self.name_l.setWordWrap(False)
+            self.layout().setStretch(1, 0)  # the label's column: the value takes the room
+            self.layout().addWidget(mark)
+        self.setAttribute(Qt.WA_Hover)
+        self.set_clickable(True)
+
+    def set_clickable(self, on):
+        self.clickable = on
+        self.setFocusPolicy(Qt.TabFocus if on else Qt.NoFocus)
+        self.setCursor(Qt.PointingHandCursor if on else Qt.ArrowCursor)
+        self.update()
+
+    def click(self):
+        if self.clickable and self.isEnabled():
+            self.clicked.emit()
+
+    def mousePressEvent(self, e):
+        self.down = e.button() == Qt.LeftButton
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        down, self.down = self.down, False
+        self.update()
+        if down and self.rect().contains(e.position().toPoint()):
+            self.click()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.click()
+        else:
+            super().keyPressEvent(e)
+
+    def paintEvent(self, e):
+        if self.clickable and (self.down or self.underMouse()):
+            p = QPainter(self)
+            p.fillRect(self.rect(), QColor(T['raised' if self.down else 'chrome']))
+            p.end()
+        super().paintEvent(e)
+        if self.hasFocus():
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(QColor(T['acc_line']), 2))
+            p.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 8, 8)
+            p.end()
 
 
 class Note(QFrame):
@@ -297,7 +355,7 @@ class Disclosure(QWidget):
         self.chevron = _icon_label(18)
         h = QHBoxLayout(self.button)
         h.setContentsMargins(0, 0, 0, 0)
-        label = QLabel(title)
+        self.label = label = QLabel(title)
         for w in (label, self.chevron):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
         h.addWidget(label)
@@ -313,6 +371,10 @@ class Disclosure(QWidget):
 
     def set_open(self, on):
         self.button.setChecked(on)
+
+    def set_title(self, title):
+        self.label.setText(title)
+        self.button.setAccessibleName(title)
 
     def _show(self, on):
         self.widget.setVisible(on)
