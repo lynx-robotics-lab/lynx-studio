@@ -62,6 +62,7 @@ LOW_DISK_S = 1800  # under this much recording time left the bar warns (rigd's D
 STOP_GUARD_S = 1.0  # the big button is disabled this long after a recording starts: a double click must not stop it
 CLEAN_STOPS = ('user', 'duration', 'disk_full')  # rigd's own stops; disk_full is its free-space guard
 LOSING_S = 3.0  # "losing data" stays this long after the lost count last grew
+REMEMBERED = ('Dropped frames', 'Link errors')  # row words for what was noted once and stays for the run
 STRIP = {'right': 360, 'bottom': 240}  # default strip size (px) beside / under the lidar view
 MAX_PROJECTED = 80_000
 POINT_NAMES = {'hes': 'Hesai', 'liv': 'Livox', 'zed': 'ZED'}  # the point layers, on the status card
@@ -762,7 +763,10 @@ class LiveScreen(QWidget):
         """Remember that the run is a recording, so that one which ends by itself is not called a failed sensor start."""
         win, run = self.win, getattr(self.win, 'rec_run', None)
         if v['mode'] == 'record':
-            win.rec_run = {'dir': v['session_dir'] or (run or {}).get('dir'), 'ran': (run or {}).get('ran') or v['state'] == 'running'}
+            cam = bool((run or {}).get('cam') or v['raw'].get('zed')
+                       or run_cameras(self.settings.streams, self.settings.cameras))
+            win.rec_run = {'dir': v['session_dir'] or (run or {}).get('dir'), 'cam': cam,
+                           'ran': (run or {}).get('ran') or v['state'] == 'running'}
             win.rec_died = None
         elif v['state'] == 'failed':
             if run:
@@ -927,8 +931,10 @@ class LiveScreen(QWidget):
         absent = {k for k, text in warns if k in lidar and text == 'Not running'}
         if 'hesai' in absent and len(absent) > 1:
             return 'warn', 'The lidars are not running'
-        # the lidars first, then data lost earlier in this run (it stays lost), then the rest
-        for key, text in sorted(warns, key=lambda w: 0 if w[0] in lidar else 1 if w[0] == 'lost' else 2):
+        # the lidars first, then data lost earlier in this run (it stays lost), then the rest: what is wrong now before
+        # what was only noted earlier in the run
+        for key, text in sorted(warns, key=lambda w: 0 if w[0] in lidar else 1 if w[0] == 'lost' else
+                                3 if w[1] in REMEMBERED else 2):
             if key == 'lost':
                 return 'warn', 'Some data was lost'
             if text == 'Dropped frames':
@@ -1011,7 +1017,13 @@ class LiveScreen(QWidget):
         elif died:
             sub = f'{self.trouble_of(v)[0]}.'
             if died['ran']:
-                sub += ' What was recorded until then is saved.' if died['saved'] else ' Check in Review what was saved.'
+                if not died['saved']:
+                    sub += ' Check in Review what was saved.'
+                elif died['cam']:  # session.json does not prove the camera files: rigd only logs a failed one
+                    lidars = 'Lidar data is saved. ' if lidar_selected(self.settings.streams) else ''
+                    sub += f' {lidars}Check the camera files in Review.'
+                else:
+                    sub += ' What was recorded until then is saved.'
         elif self.record_pending():
             title, sub = 'Starting the recording…', ''
         elif state == 'idle':

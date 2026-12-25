@@ -962,3 +962,44 @@ def test_a_stopped_shared_clock_warns_with_no_lidar_selected(qapp, win, monkeypa
     monkeypatch.setattr(win, 'ptp_down', lambda: False)
     scr.on_view(v)
     assert win.status.state == 'ok' and progress.record(v, ['sbg'], False) == ('todo', 'Ready')
+
+
+def test_a_current_fault_outranks_a_remembered_one_in_the_headline(qapp, win, monkeypatch):
+    monkeypatch.setattr(win, 'ptp_down', lambda: False)
+    monkeypatch.setattr(S, 'sbg_detected', lambda raw: True)
+    win.settings.streams = ['hesai', 'livox_points', 'livox_imu', 'sbg', 'zed_77_frame', 'zed_88_frame']
+    win.settings.cameras = [{'serial': n, 'resolution': 'HD720', 'fps': 30, 'enabled': True} for n in (77, 88)]
+    scr = live(win)
+
+    def at(dt, dropped, errors, second='running'):
+        v = live_view(t=time.time() + dt)
+        cams = {'77': {'state': 'running', 'fps': 30.0, 'dropped': dropped}}
+        if second:
+            cams['88'] = {'state': second, 'fps': 30.0, 'dropped': 0}
+        v['raw'].update(pid=1, zed=cams, sbg={'connected': True, 'crc_errors': errors})
+        scr.on_view(v)
+    at(0, 0, 0)
+    at(1, 3, 0)  # camera 77 dropped frames: remembered for the run
+    assert scr.card.title.full == 'A camera dropped frames'
+    at(2, 3, 0, second=None)  # camera 88 is not running now: that is the headline
+    assert scr.card.title.full == 'Camera 2 is not running'
+    assert scr.card.rows['cam77'].value.text() == 'Dropped frames'  # still said on its row
+    at(3, 3, 2, second=None)  # link errors on the GPS, noted too
+    assert scr.card.title.full == 'Camera 2 is not running'
+
+
+@pytest.mark.parametrize('cam', [True, False])
+def test_saved_is_not_claimed_for_camera_files(qapp, win, tmp_path, cam):
+    """session.json does not prove the camera files: rigd only logs a failed one."""
+    (tmp_path / 'session.json').write_text(json.dumps(session()))
+    win.settings.cameras = [{'serial': 77, 'resolution': 'HD720', 'fps': 30, 'enabled': True}]
+    win.settings.streams = ['hesai', 'livox_points', 'livox_imu'] + (['zed_77_frame'] if cam else [])
+    scr = live(win)
+    v = {**live_view('record'), 'session_dir': str(tmp_path)}
+    if cam:
+        v['raw']['zed'] = {'77': {'state': 'running', 'fps': 30.0}}
+    scr.on_view(v)
+    scr.on_view(dead('disk full'))
+    want = ('Lidar data is saved. Check the camera files in Review.' if cam else
+            'What was recorded until then is saved.')
+    assert scr.bar.sub.full == f'Recordings disk full. {want}'
