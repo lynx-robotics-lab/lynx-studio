@@ -510,3 +510,36 @@ def test_an_off_camera_turns_on_and_a_missing_one_looks_again(qapp, xdg, monkeyp
     wait_until(lambda: not scr.scanning)
     assert not scr.limited.isHidden() and scr.limited.text() == D.LIMITED
     win.close()
+
+
+def test_nothing_restarts_the_sensors_while_a_recording_waits_to_start(qapp, xdg, monkeypatch):
+    """Record pressed in a preview: rigd still says 'preview' until the old process is gone (`pending`)."""
+    win, scr = build(qapp, xdg)
+    win.settings.cameras = [{'serial': 7, 'resolution': 'HD2K', 'fps': 15, 'enabled': False}]
+    scr.on_scan({'sdk': True, 'cameras': [], 'usb': D.usb.Scan([], []), 'error': None})
+    v = view('running', 'preview', live_raw(), pid=3)
+    calls = []
+    monkeypatch.setattr(scr.rigd, 'view', lambda: v)
+    monkeypatch.setattr(scr.rigd, 'restart_preview', lambda: calls.append('restart'))
+    monkeypatch.setattr(scr.sbg, 'start', lambda: calls.append('sbg'))
+    monkeypatch.setattr(scr, 'confirm_sbg', lambda: True)
+    monkeypatch.setattr(win.stack.widget(0), 'toggle_preview', lambda: calls.append('toggle'))
+    scr.rigd.pending = ('record', 'walk')
+    scr.on_view(v)
+    row = scr.zed_tiles[7]
+    assert not row.action.isEnabled() and not scr.sbg_btn.isEnabled() and not scr.sensors_btn.isEnabled()
+    scr.turn_on(7)
+    scr.apply_sbg()
+    scr.toggle_sensors()
+    scr.save(('10.0.0.2', '10.0.0.3', '10.0.0.1'), restart=True)
+    D.store_zed(win.settings, scr.rigd, 7, 'HD720', 30)
+    assert calls == []
+    scr.rigd.pending = None
+    monkeypatch.undo()
+    win.close()
+
+
+def test_a_silent_motion_sensor_is_named_in_plain_words(qapp):
+    st = D.lidar_status('livox', view('running', 'preview', {'livox': {'connected': True}}), Settings(),
+                        {'livox': ('red', 'IMU NO DATA FOR 3 S')}, False)
+    assert st[2] == 'No motion data for 3\u00a0s'

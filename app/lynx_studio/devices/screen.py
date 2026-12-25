@@ -163,6 +163,12 @@ def zed_serials(scan, view, settings):
     return list(dict.fromkeys(found))
 
 
+def recording(rigd, v=None):
+    """A recording is starting, running or stopping: nothing may restart or stop the sensors (rigd's `pending` holds one
+    that is still waiting for the preview to go)."""
+    return (v or rigd.view())['mode'] == 'record' or (rigd.pending or ('',))[0] == 'record'
+
+
 def store_zed(s, rigd, serial, resolution, fps, enabled=True):
     """Store camera `serial` in settings `s`; enabling it selects its streams. A running preview restarts to apply it
     (never a recording). The Devices tile's dialog and the Cameras viewer's pickers both land here."""
@@ -173,7 +179,7 @@ def store_zed(s, rigd, serial, resolution, fps, enabled=True):
     if enabled:
         names += zed_streams(serial)
     s.streams = names
-    if was != s.camera(serial) and rigd.view()['mode'] == 'preview':
+    if was != s.camera(serial) and not recording(rigd) and rigd.view()['mode'] == 'preview':
         rigd.restart_preview()
 
 
@@ -242,7 +248,7 @@ def lidar_status(sid, view, settings, health, late):
     level, text = health[sid]
     if level == 'red':
         return 'No data', 'warn', ('Stalled: the disk writer is blocked' if text.startswith('STALLED')
-                                   else text.capitalize().replace('imu', 'IMU').replace(' s', '\u00a0s'))
+                                   else text.capitalize().replace('Imu no data', 'No motion data').replace(' s', '\u00a0s'))
     if chosen and all(st.get(f) for f in chosen):
         return 'Live', 'ok', ''
     if st.get('connected'):
@@ -596,7 +602,7 @@ class DevicesScreen(QWidget):
         self.next_btn = btn('Continue to Sync', 'primary', large=True)
         self.next_btn.clicked.connect(lambda: self.win.go(3))
         self.actions.add(self.sensors_btn, self.next_btn)
-        self.setLayout(V(page(column), self.actions, spacing=0, margins=(0, 0, 0, 0)))
+        self.setLayout(V(page(column, 1400), self.actions, spacing=0, margins=(0, 0, 0, 0)))
         self.rigd.changed.connect(self.on_view)
         self.on_view(self.rigd.view())
 
@@ -700,7 +706,7 @@ class DevicesScreen(QWidget):
             t.set_notes(notes)
             settings = lambda s=serial: self.configure_zed(s)
             if status == 'Off':
-                t.set_action('Turn on', lambda s=serial: self.turn_on(s), 'outline')
+                t.set_action('Turn on', lambda s=serial: self.turn_on(s), 'outline', enabled=not recording(self.rigd, v))
             elif status == 'Not set up':
                 t.set_action('Set up', settings, 'outline')
             elif status == 'Not connected':
@@ -735,7 +741,7 @@ class DevicesScreen(QWidget):
         t.set_notes(notes + messages, warn=bool(notes) or any('failed' in m for m in messages))
         self.pin_btn.setVisible(sbg_pin_target(st) is not None and not self.pinned_serial)
         self.pin_btn.setEnabled(not self.pinning)
-        rec = v['mode'] == 'record'
+        rec = recording(self.rigd, v)
         self.sbg_btn.setEnabled(sb.job is None and not rec)
         self.sbg_btn.setText('Saving…' if sb.job else 'Apply && save to device')
         t.hint.setText('Saving to the device is off while recording: it restarts the SBG.' if rec else '')
@@ -743,7 +749,7 @@ class DevicesScreen(QWidget):
 
     def show_bar(self, v, lidars, late):
         """The bar's two lines and the Stop / Start sensors button (the Live screen's own preview toggle)."""
-        state, rec = v['state'], v['mode'] == 'record'
+        state, rec = v['state'], recording(self.rigd, v)
         names = {'hesai': 'Hesai', 'livox': 'Livox'}
         chosen = [k for k in names if any(stream in self.settings.streams for stream, _ in progress.LIDAR_FIELDS[k])]
         down = [k for k in chosen if lidars[k][0] != 'Live']
@@ -774,10 +780,12 @@ class DevicesScreen(QWidget):
         self.sensors_btn.setToolTip('Off while recording' if rec else '')
 
     def toggle_sensors(self):
-        if self.rigd.view()['mode'] != 'record':  # the Live screen hides its button then: nothing here may stop a recording
+        if not recording(self.rigd):  # the Live screen hides its button then: nothing here may stop a recording
             self.win.stack.widget(0).toggle_preview()
 
     def turn_on(self, serial):
+        if recording(self.rigd):
+            return
         cam = self.settings.camera(serial)
         self.save_zed(serial, cam['resolution'], cam['fps'], True)
 
@@ -808,12 +816,12 @@ class DevicesScreen(QWidget):
             pass
 
     def apply_sbg(self):
-        if self.sbg.job is None and self.rigd.view()['mode'] != 'record' and self.confirm_sbg():
+        if self.sbg.job is None and not recording(self.rigd) and self.confirm_sbg() and not recording(self.rigd):
             self.sbg.start()
 
     def configure(self, sid='hesai'):
         v = self.rigd.view()
-        d = IpDialog(self, self.settings, v['mode'] == 'preview' and v['state'] == 'running', sid)
+        d = IpDialog(self, self.settings, v['mode'] == 'preview' and v['state'] == 'running' and not recording(self.rigd), sid)
         if d.exec() == QDialog.Accepted:
             self.save(d.values()[0], d.restart)
 
@@ -832,6 +840,6 @@ class DevicesScreen(QWidget):
         if ips != (s.hesai_ip, s.livox_ip, s.host_ip):
             s.hesai_ip, s.livox_ip, s.host_ip = ips
             self.win.ips_pending_pid = v['pid']
-        if restart and v['mode'] == 'preview' and v['state'] == 'running':  # never a recording
+        if restart and v['mode'] == 'preview' and v['state'] == 'running' and not recording(self.rigd):  # it may have started
             self.rigd.restart_preview()
         self.on_view(self.rigd.view())
