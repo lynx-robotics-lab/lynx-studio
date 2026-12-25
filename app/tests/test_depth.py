@@ -94,9 +94,9 @@ def test_measure_two_pixels_give_the_3d_distance():
     depth[:, :] = np.nan
     assert D.pick(depth, 0.5, 0.5, K) is None
     p, q = (0.0, 0.0, 2.0), (0.3, 0.4, 2.0)
-    assert C.measure_text([(0, 0, p)]) == '2.00 M  ·  X +0.00  Y +0.00  Z 2.00'
-    assert C.measure_text([(0, 0, p), (1, 1, q)]) == 'DISTANCE 0.500 M'
-    assert C.measure_text([(0, 0, None)]) == 'NO DEPTH HERE' and C.measure_text([]) is None
+    assert C.measure_text([(0, 0, p)]) == '2.00 m, X +0.00 Y +0.00 Z 2.00'
+    assert C.measure_text([(0, 0, p), (1, 1, q)]) == 'Distance 0.500 m'
+    assert C.measure_text([(0, 0, None)]) == 'No depth here' and C.measure_text([]) is None
 
 
 def test_ply_round_trip(tmp_path):
@@ -214,16 +214,16 @@ def test_lynx_zed_prepares_a_model_first(monkeypatch, tmp_path):
 
 def test_cell_status_texts():
     st = {'state': 'running', 'depth': 'starting', 'depth_target': 'NEURAL_PLUS', 'depth_switch_ns': 1_000_000_000}
-    assert C.depth_note(st, now_ns=3_400_000_000) == 'OPENING CAMERA WITH NEURAL PLUS DEPTH…  2 S'
-    assert C.depth_note({**st, 'depth': 'preparing'}).startswith('PREPARING NEURAL PLUS MODEL…')
-    assert C.depth_note({**st, 'depth': 'paused'}) == 'DEPTH PAUSED WHILE RECORDING' and C.depth_note(None) == 'CAMERA NOT RUNNING'
+    assert C.depth_note(st, now_ns=3_400_000_000) == 'Opening camera with Neural plus depth… 2 s'
+    assert C.depth_note({**st, 'depth': 'preparing'}).startswith('Preparing the Neural plus model…')
+    assert C.depth_note({**st, 'depth': 'paused'}) == 'Depth paused while recording' and C.depth_note(None) == 'Camera not running'
     gone = {'state': 'failed', 'error': 'camera S/N 35084019 not found (unplugged, or open in another program such as ZED Explorer)'}
-    assert C.depth_note(gone) == 'CAMERA FAILED\n' + gone['error']  # says why (a camera that is not plugged in), not just "not running"
+    assert C.depth_note(gone) == 'Camera failed\n' + gone['error']  # says why (a camera that is not plugged in), not just "not running"
     ok = {'depth_fps': 15.0, 'depth_hz_target': 15, 'fps': 29.9, 'fps_target': 30}
     assert C.heavy_text(ok) is None
-    assert C.heavy_text({**ok, 'depth_fps': 6.0}).startswith('DEPTH TOO HEAVY') and C.heavy_text({**ok, 'fps': 24.0})
+    assert C.heavy_text({**ok, 'depth_fps': 6.0}).startswith('Depth is too heavy') and C.heavy_text({**ok, 'fps': 24.0})
     line = C.depth_stats_text({**ok, 'depth_latency_ms': 34.2, 'depth_mode': 'NEURAL_LIGHT'}, (0.634, 2.41), 812)
-    assert line == 'VALID 63 %  ·  MEDIAN 2.41 M  ·  15.0 FPS  ·  34 MS LATENCY  ·  GPU 812 MB  ·  NEURAL LIGHT'
+    assert line == 'Valid 63 %, median 2.41 m, 15.0 fps, 34 ms latency, GPU 812 MB, Neural light'
 
 
 def test_cell_panel_sends_settings_and_measures(qapp, xdg, tmp_path, monkeypatch):
@@ -252,9 +252,9 @@ def test_cell_panel_sends_settings_and_measures(qapp, xdg, tmp_path, monkeypatch
     assert cell.live == (1.0, 2.0)
     cell.panel.measure.click()
     cell.measure_click(0.5, 0.5)
-    assert cell.depth.mark_text.startswith('2.00 M')
+    assert cell.depth.mark_text.startswith('2.00 m')
     cell.measure_click(0.8, 0.5)
-    assert cell.image.mark_text == 'DISTANCE 0.600 M' and len(cell.depth.marks) == 2
+    assert cell.image.mark_text == 'Distance 0.600 m' and len(cell.depth.marks) == 2
     cell.measure_click(0.1, 0.1)  # a third click starts over
     assert len(cell.marks) == 1
     cell.panel.measure.click()
@@ -266,7 +266,7 @@ def test_cell_panel_sends_settings_and_measures(qapp, xdg, tmp_path, monkeypatch
     mw.publish(np.full((80, 100, 3), 200, np.uint8), 2)
     w.publish(np.zeros((80, 100, 3), np.uint8), 2, depth=np.full((80, 100), 2.0, np.float32))
     cell.poll()
-    assert cell.depth.alt is not None and cell.depth.alt_caption.startswith('CONFIDENCE')
+    assert cell.depth.alt is not None and cell.depth.alt_caption.startswith('Confidence')
     cell.set_depth(False)  # no depth: nothing extra asked for, the pane empties
     assert shm.view_request(1234) == ('left', 'depth') and not shm.depth_wanted(1234) and cell.depth.alt is None
     w.close()

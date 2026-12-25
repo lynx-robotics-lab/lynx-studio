@@ -478,11 +478,11 @@ def test_zed_camera_on_the_record_screen(qapp, win):
         assert view.img is None
     finally:
         w.close()
-    assert overlay(serial, {'state': 'running', 'fps': 59.94, 'dropped': 3}) == (f'ZED 2I  {serial}', '59.9 FPS  ·  3 DROPPED', True)
+    assert overlay(serial, {'state': 'running', 'fps': 59.94, 'dropped': 3}) == (f'ZED 2i {serial}', '59.9 fps, 3 dropped', True)
     assert overlay(serial, {'state': 'running', 'fps': 15, 'dropped': 0, 'latency_ms': {'min': 61.2, 'mean': 63.4, 'max': 66.3}})[1] == \
-        '15.0 FPS  ·  63 MS LATENCY  ·  0 DROPPED'
-    assert overlay(serial, None)[1:] == ('NOT RUNNING', False)
-    assert overlay(serial, {'state': 'stale', 'error': None, 'last_exit': 'exited unexpectedly'})[1] == 'STALE: exited unexpectedly'
+        '15.0 fps, 63 ms latency, 0 dropped'
+    assert overlay(serial, None)[1:] == ('Not running', False)
+    assert overlay(serial, {'state': 'stale', 'error': None, 'last_exit': 'exited unexpectedly'})[1] == 'Stale: exited unexpectedly'
 
 
 def test_record_after_a_locked_preview_carries_the_hesai_lock(qapp, xdg, monkeypatch):

@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (QBoxLayout, QCheckBox, QComboBox, QFrame, QPushBu
                                QVBoxLayout, QWidget)
 
 from ..calib.camlidar_flow import K_of, saved_T
-from ..fonts import MONO
+from ..fonts import SANS
 from ..orient import euler, quat_from_tilt, quat_to_R
 from ..system.usb import ZED2I_MODES
 from ..theme import T
@@ -44,20 +44,20 @@ from ..viewport import PointViewport
 from ..widgets import ElidedLabel, H, L, V, toggles
 from ..zed import depth as D
 from ..zed import shm
-from .camera import CameraView, draw_marks
+from .camera import CameraView, draw_marks, tnum
 from .depth_panel import DepthPanel
 from .quality import zed_quat
 
-VIEWS = (('left', 'LEFT'), ('right', 'RIGHT'), ('sbs', 'LEFT + RIGHT'))  # shm.VIEWS
-MEASURES = (('depth', 'DEPTH'), ('confidence', 'CONFIDENCE'), ('normals', 'NORMALS'))  # shm.MEASURES
-MEASURE_CAPTION = {'confidence': 'CONFIDENCE  ·  BRIGHT = CONFIDENT', 'normals': 'SURFACE NORMALS'}
+VIEWS = (('left', 'Left'), ('right', 'Right'), ('sbs', 'Left and right'))  # shm.VIEWS
+MEASURES = (('depth', 'Depth'), ('confidence', 'Confidence'), ('normals', 'Normals'))  # shm.MEASURES
+MEASURE_CAPTION = {'confidence': 'Confidence: bright is certain', 'normals': 'Surface normals'}
 MAX_POINTS = 200_000  # the whole cloud, shared by the cameras in it
 VOXEL_M = 0.05
 BESIDE_M = 3.0  # an uncalibrated camera's cloud sits this far to the right of the previous one
 AXIS_M = 0.4
 DEPTH_POLL_MS = 66
-DEPTH_TEXT = {'off': 'DEPTH OFF: switch DEPTH on above', 'starting': 'STARTING DEPTH…', 'paused': 'DEPTH PAUSED WHILE RECORDING',
-              'error': 'DEPTH UNAVAILABLE', 'preparing': 'PREPARING DEPTH MODEL…'}
+DEPTH_TEXT = {'off': 'Depth is off. Switch Depth on above.', 'starting': 'Starting depth…', 'paused': 'Depth paused while recording',
+              'error': 'Depth is unavailable', 'preparing': 'Preparing the depth model…'}
 SNAP_TIMEOUT_S = 5.0
 GPU_POLL_S = 5.0
 HEAVY_AFTER_S = 4.0  # a mode's rates settle this long after it opened before the cell judges them
@@ -135,11 +135,11 @@ def measure_text(marks):
     if not marks:
         return None
     if any(m[2] is None for m in marks):
-        return 'NO DEPTH HERE' if len(marks) == 1 else 'NO DEPTH AT ONE POINT'
+        return 'No depth here' if len(marks) == 1 else 'No depth at one point'
     if len(marks) == 1:
         x, y, z = marks[0][2]
-        return f'{z:.2f} M  ·  X {x:+.2f}  Y {y:+.2f}  Z {z:.2f}'
-    return f'DISTANCE {D.distance(marks[0][2], marks[1][2]):.3f} M'
+        return f'{z:.2f} m, X {x:+.2f} Y {y:+.2f} Z {z:.2f}'
+    return f'Distance {D.distance(marks[0][2], marks[1][2]):.3f} m'
 
 
 def write_snapshot(folder, serial, kind, bgr, depth, intr, settings, ts_ns, now=None):
@@ -223,7 +223,7 @@ class DepthView(QWidget):
         super().__init__(parent)
         self.depth = self.img = self.alt = None
         self.alt_caption = ''
-        self.rng, self.note, self.hover = (0.3, 10.0), 'DEPTH OFF', None
+        self.rng, self.note, self.hover = (0.3, 10.0), 'Depth is off', None
         self.marks, self.mark_text = [], None
         self.setMouseTracking(True)
         self.setMinimumSize(160, 100)
@@ -282,7 +282,7 @@ class DepthView(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(T['void']))
-        p.setFont(QFont(MONO, 8))
+        p.setFont(tnum(QFont(SANS, 9)))
         r = self._rect()
         if r is None:
             p.setPen(QColor(T['fg3']))
@@ -314,7 +314,7 @@ class DepthView(QWidget):
     def _hover(self, p, W):
         if self.hover:
             pos, d = self.hover
-            text = f'{d:.2f} m' if math.isfinite(d) and d > 0 else 'NO DEPTH'
+            text = f'{d:.2f} m' if math.isfinite(d) and d > 0 else 'No depth'
             tw = p.fontMetrics().horizontalAdvance(text) + 10
             x = min(pos.x() + 12, W - tw - 2)
             p.fillRect(QRectF(x, pos.y() - 8, tw, 16), QColor(0, 0, 0, 180))
@@ -325,16 +325,16 @@ class DepthView(QWidget):
 def header_text(cam, st):
     """The cell's meta line: what rigd's status says (fps, drops, temperature, link), then the mode asked for. The label
     elides the middle when narrow, so fps, drops and the mode stay."""
-    mode = f"{cam['resolution']} @ {cam['fps']}"
+    mode = f"{cam['resolution']} at {cam['fps']} fps"
     if not (st and st.get('state') == 'running'):
-        return f"{(st or {}).get('state', 'not running').upper()}  ·  {mode}"
+        return f"{(st or {}).get('state', 'not running').capitalize()}, {mode}"
     temp = (st.get('temperature_c') or {}).get('imu')
     link = st.get('link_mbps')
     lat = (st.get('latency_ms') or {}).get('mean')  # image timestamp -> host, mean over lynx-zed's last second
-    parts = [f"{st.get('fps') or 0:.1f} FPS"] + ([f'{lat:.0f} MS LATENCY'] if lat is not None else []) + [f"{st.get('dropped') or 0} DROPPED"]
+    parts = [f"{st.get('fps') or 0:.1f} fps"] + ([f'{lat:.0f} ms latency'] if lat is not None else []) + [f"{st.get('dropped') or 0} dropped"]
     parts += [f'{temp:.1f} °C'] if temp is not None else []
-    parts += [('USB 3' if link >= 5000 else f'USB {link:g} MB/S') if link else 'LINK ?', mode]
-    return '  ·  '.join(parts)
+    parts += [('USB 3' if link >= 5000 else f'USB {link:g} Mb/s') if link else 'USB link unknown', mode]
+    return ', '.join(parts)
 
 
 def depth_stats_text(st, live, gpu_mb):
@@ -342,15 +342,16 @@ def depth_stats_text(st, live, gpu_mb):
     then lynx-zed's depth rate (fps) and latency, the process's GPU memory and the mode that runs."""
     parts = []
     if live:
-        parts += [f'VALID {live[0] * 100:.0f} %', f'MEDIAN {live[1]:.2f} M' if live[1] else 'MEDIAN —']
-    parts.append(f"{st.get('depth_fps') or 0:.1f} FPS")
+        parts += [f'valid {live[0] * 100:.0f} %', f'median {live[1]:.2f} m' if live[1] else 'median unknown']
+    parts.append(f"{st.get('depth_fps') or 0:.1f} fps")
     if st.get('depth_latency_ms') is not None:
-        parts.append(f"{st['depth_latency_ms']:.0f} MS LATENCY")
+        parts.append(f"{st['depth_latency_ms']:.0f} ms latency")
     if gpu_mb:
         parts.append(f'GPU {gpu_mb} MB')
     if st.get('depth_mode'):
-        parts.append(D.MODE_LABELS.get(st['depth_mode'], st['depth_mode']))
-    return '  ·  '.join(parts)
+        parts.append(mode_name(st['depth_mode']))
+    text = ', '.join(parts)
+    return text[:1].upper() + text[1:]
 
 
 def heavy_text(st):
@@ -359,7 +360,7 @@ def heavy_text(st):
     dt, ft = st.get('depth_hz_target') or 15, st.get('fps_target') or 30
     dfps, fps = st.get('depth_fps') or 0, st.get('fps') or 0
     if dfps < 0.5 * dt or fps < 0.9 * ft:
-        return (f'DEPTH TOO HEAVY FOR THIS PC: depth {dfps:.1f} of {dt} fps, camera {fps:.1f} of {ft} fps. '
+        return (f'Depth is too heavy for this PC: depth {dfps:.1f} of {dt} fps, camera {fps:.1f} of {ft} fps. '
                 'Pick a lighter mode or show depth on fewer cameras')
     return None
 
@@ -367,20 +368,25 @@ def heavy_text(st):
 def depth_note(st, now_ns=None):
     """What the depth pane says while it has no depth map, from the camera's status."""
     if st and st.get('state') == 'failed' and st.get('error'):  # e.g. not plugged in: say why, not just "not running"
-        return f"CAMERA FAILED\n{st['error']}"
+        return f"Camera failed\n{st['error']}"
     if not st or st.get('state') != 'running':
-        return 'CAMERA NOT RUNNING'
+        return 'Camera not running'
     state = st.get('depth', 'off')
     since = st.get('depth_switch_ns')
-    secs = f'  {((now_ns or time.time_ns()) - since) / 1e9:.0f} S' if since else ''
-    mode = D.MODE_LABELS.get(st.get('depth_target') or '', st.get('depth_target') or '')
+    secs = f' {((now_ns or time.time_ns()) - since) / 1e9:.0f} s' if since else ''
+    mode = mode_name(st.get('depth_target') or '')
     if state == 'starting' and mode:
-        return f'OPENING CAMERA WITH {mode} DEPTH…{secs}'
+        return f'Opening camera with {mode} depth…{secs}'
     if state == 'preparing':
-        return f'PREPARING {mode} MODEL…{secs}\nfirst use on this GPU: the SDK optimises it, a few minutes'
+        return f'Preparing the {mode} model…{secs}\nFirst use on this GPU: the SDK optimises it, which takes a few minutes'
     if state == 'error' and st.get('depth_error'):
-        return f"DEPTH UNAVAILABLE\n{st['depth_error']}"
-    return DEPTH_TEXT.get(state, 'WAITING FOR DEPTH…')
+        return f"Depth is unavailable\n{st['depth_error']}"
+    return DEPTH_TEXT.get(state, 'Waiting for depth…')
+
+
+def mode_name(mode):
+    """'Neural plus' for the SDK mode NEURAL_PLUS."""
+    return D.MODE_LABELS.get(mode, mode).capitalize()
 
 
 def combo(items, current, cb, tip=''):
@@ -414,8 +420,8 @@ class CameraCell(QFrame):
         self.on_since = None  # when depth last came on (rates settle first)
         self.measuring, self.marks = False, []
         self.snap = None  # (kind, monotonic start) while a snapshot is asked for
-        self.title = L(f'ZED 2i  {self.serial}', 'h')
-        self.dbtn = QPushButton('DEPTH')
+        self.title = L(f'ZED 2i {self.serial}', 'h')
+        self.dbtn = QPushButton('Depth')
         self.dbtn.setObjectName('mt')
         self.dbtn.setCheckable(True)
         self.dbtn.setChecked(self.depth_on)
@@ -426,22 +432,22 @@ class CameraCell(QFrame):
         self.heavy = L('', 'meta', wrap=True, color=T['warn'])
         self.vpick = combo(VIEWS, self.view, self.set_view, 'Left image, right image, or both side by side')
         self.mpick = combo(MEASURES, self.measure, self.set_measure_kind,
-                           'Depth map, the SDK\'s confidence (bright = confident) or surface normals; needs DEPTH')
+                           'Depth map, the SDK\'s confidence (bright = confident) or surface normals; needs Depth')
         self.image = CameraView(self.serial)
         self.depth = DepthView()
         for v in (self.image, self.depth):
             v.clicked.connect(self.measure_click)
         self.panel = DepthPanel(self)  # floats over the cloud (placed by the workspace)
         self.panel.hide()
-        self.panel.title.setText(f'DEPTH SETTINGS  ·  {self.serial}')
+        self.panel.title.setText(f'Depth settings, {self.serial}')
         self.panel.sync(self.ds)
         self.panel.set_valid(self.seen)
         self.panel.set_depth_live(False)
         pane = lambda name, pick, view: V(H(L(name, 'meta'), pick, None, spacing=8), view, spacing=4)
         self.body = QVBoxLayout()  # direction switched by set_compact
         self.body.setSpacing(10)
-        self.body.addLayout(pane('VIEW', self.vpick, self.image), 1)
-        self.body.addLayout(pane('MEASURE', self.mpick, self.depth), 1)
+        self.body.addLayout(pane('View', self.vpick, self.image), 1)
+        self.body.addLayout(pane('Measure', self.mpick, self.depth), 1)
         head = V(H(self.title, self.dbtn, None, spacing=12), self.meta, self.dstats, self.heavy, spacing=2)
         v = V(head, self.body, spacing=8, margins=(10, 8, 10, 10))
         v.setStretch(1, 1)
@@ -558,7 +564,7 @@ class CameraCell(QFrame):
         self.show_marks()
 
     def show_marks(self):
-        text = measure_text(self.marks) if self.marks else ('CLICK A POINT' if self.measuring else None)
+        text = measure_text(self.marks) if self.marks else ('Click a point' if self.measuring else None)
         for v in (self.image, self.depth):
             on_left = v is self.depth or self.view == 'left'
             v.marks, v.mark_text = ([(m[0], m[1]) for m in self.marks] if on_left else []), text
@@ -570,7 +576,7 @@ class CameraCell(QFrame):
             return
         self.snap = (kind, time.monotonic())
         shm.want_snapshot(self.serial)
-        self.panel.saved.setText('SAVING…')
+        self.panel.saved.setText('Saving…')
         self.snap_timer.start()
 
     def snap_poll(self):
@@ -582,21 +588,21 @@ class CameraCell(QFrame):
                 os.unlink(shm.snap_flag(self.serial))
             except FileNotFoundError:
                 pass
-            self.panel.saved.setText('NOT SAVED: the camera did not send a full-resolution frame (is depth on?)')
+            self.panel.saved.setText('Not saved: the camera did not send a full-resolution frame. Check that depth is on.')
         else:
             r = shm.read(shm.snap_path(self.serial), depth=True)
             intr = (self.st or {}).get('intrinsics')
             if r is None or not intr:
-                self.panel.saved.setText('NOT SAVED: no snapshot frame')
+                self.panel.saved.setText('Not saved: no snapshot frame arrived. Try again.')
             else:
                 bgr, depth, ts, _ = r
                 try:
                     paths = write_snapshot(Path(self.settings.recordings_root) / 'snapshots', self.serial, kind, bgr, depth,
                                            intr, D.capture_params(self.ds), ts)
-                    self.panel.saved.setText(f'SAVED {depth.shape[1]}x{depth.shape[0]} to {os.path.dirname(paths[0])}/\n'
+                    self.panel.saved.setText(f'Saved {depth.shape[1]}x{depth.shape[0]} to {os.path.dirname(paths[0])}/\n'
                                              + '\n'.join(os.path.basename(p) for p in paths))
                 except OSError as e:
-                    self.panel.saved.setText(f'NOT SAVED: {e}')
+                    self.panel.saved.setText(f'Not saved: {e}')
         self.snap = None
         self.snap_timer.stop()
 
@@ -607,7 +613,7 @@ class CameraCell(QFrame):
         self.meta.set_full(header_text(self.cam, st))
         running = (st or {}).get('state') == 'running'
         state = (st or {}).get('depth', 'off') if running else None
-        self.depth.note = depth_note(st) if self.depth_on else 'DEPTH OFF: switch DEPTH on above'
+        self.depth.note = depth_note(st) if self.depth_on else DEPTH_TEXT['off']
         self.depth.setToolTip(st.get('depth_error') or '' if state == 'error' else '')
         if state != 'on':
             self.on_since = None
@@ -661,11 +667,11 @@ class CamerasWorkspace(QWidget):
         super().__init__()
         self.settings, self.on_mode, self.cells, self.order = settings, on_mode, {}, []
         self.opt, self.T, self.lidar, self.dirty, self.recording = settings.cams_ws, {}, None, False, False
-        self.layout_t = toggles(['ONE', 'ALL'], 0 if self.opt['layout'] == 'one' else 1, self.set_layout)
-        self.layout_t.setToolTip('ONE: the chosen camera, as ZED Depth Viewer. ALL: every camera, one row each, one cloud')
+        self.layout_t = toggles(['One camera', 'All cameras'], 0 if self.opt['layout'] == 'one' else 1, self.set_layout)
+        self.layout_t.setToolTip('One camera: the chosen one. All cameras: one row each, sharing one point cloud')
         self.pick = QComboBox()
         self.pick.setSizeAdjustPolicy(QComboBox.AdjustToContents)
-        self.pick.setToolTip('The active camera: DEPTH SETTINGS, the mode and CONFIDENCE 95 act on it; the cloud is in its frame')
+        self.pick.setToolTip('The active camera: Depth settings, the mode and Confidence 95 act on it; the cloud is in its frame')
         self.pick.activated.connect(lambda i: self.set_active(self.pick.itemData(i)))
         self.res, self.fps = QComboBox(), QComboBox()
         self.res.addItems(list(ZED2I_MODES))
@@ -674,12 +680,12 @@ class CamerasWorkspace(QWidget):
         for w in (self.res, self.fps):
             w.setToolTip('Resolution and frame rate of the active camera (restarts the preview; not while recording)')
         self.sn = L('', 'meta')
-        self.gear = QPushButton('DEPTH SETTINGS')
+        self.gear = QPushButton('Depth settings')
         self.gear.setObjectName('mt')
         self.gear.setCheckable(True)
         self.gear.setToolTip('Depth mode, confidence, fill, range, colour, measure and snapshots of the active camera')
         self.gear.clicked.connect(lambda _=False: self.cells[self.active].toggle_panel() if self.active in self.cells else None)
-        bar = H(self.layout_t, L('ID', 'meta'), self.pick, self.res, self.fps, self.sn, None, self.gear, spacing=10)
+        bar = H(self.layout_t, L('Camera', 'meta'), self.pick, self.res, self.fps, self.sn, None, self.gear, spacing=10)
 
         self.rows = QWidget()
         self.rows_v = QVBoxLayout(self.rows)
@@ -699,7 +705,7 @@ class CamerasWorkspace(QWidget):
         bv = QVBoxLayout(self.boxes)
         bv.setContentsMargins(14, 10, 0, 0)
         bv.setSpacing(4)
-        bv.addWidget(L('POINT CLOUD', 'meta'))
+        bv.addWidget(L('Point cloud', 'meta'))
         tips = {'shading': 'Colour the points by depth (turbo, near = blue) instead of the image',
                 'lidar': 'Add the lidar points, through the active camera\'s camera-lidar calibration',
                 'imu': 'Level the cloud by the camera\'s IMU roll and pitch; axes show each camera (red forward, green left, '
@@ -708,8 +714,8 @@ class CamerasWorkspace(QWidget):
                         'cameras',
                 'voxel': f'One point per {VOXEL_M * 100:.0f} cm cube: lighter, evenly spread'}
         self.ticks = {}
-        for k, t in (('shading', 'DEPTH SHADING'), ('lidar', 'LIDAR VIEW'), ('imu', 'IMU ORIENTATION'),
-                     ('conf', 'CONFIDENCE 95'), ('voxel', 'VOXEL DOWNSAMPLE')):
+        for k, t in (('shading', 'Depth shading'), ('lidar', 'Lidar view'), ('imu', 'IMU orientation'),
+                     ('conf', 'Confidence 95'), ('voxel', 'Voxel downsample')):
             b = self.ticks[k] = QCheckBox(t)
             b.setToolTip(tips[k])
             if k != 'conf':
@@ -744,7 +750,7 @@ class CamerasWorkspace(QWidget):
         if len(self.opt['split']) == 2:
             self.split.setSizes(self.opt['split'])
         self.split.splitterMoved.connect(lambda *_: self.save(split=self.split.sizes()))
-        self.empty = L('No cameras enabled. Add a ZED 2i on the Devices tab.', 'note')
+        self.empty = L('No camera is on. Turn on a ZED 2i on the Connect step.', 'note')
         self.empty.setAlignment(Qt.AlignCenter)
         v = V(bar, self.split, self.empty, spacing=10, margins=(18, 12, 18, 18))
         v.setStretch(1, 1)
@@ -856,7 +862,7 @@ class CamerasWorkspace(QWidget):
             self.active = self.opt['active'] if self.opt['active'] in self.cells else (serials[0] if serials else None)
             self.pick.clear()
             for s in serials:
-                self.pick.addItem(f'ZED 2i  ·  {s}', s)
+                self.pick.addItem(f'ZED 2i {s}', s)
         for c in cams:
             self.cells[c['serial']].cam = c
         self.T = {s: saved_T(s) for s in serials}  # re-read on every sync: a new calibration applies
@@ -888,7 +894,7 @@ class CamerasWorkspace(QWidget):
             self.pick.setCurrentIndex(i)
         for i in range(self.pick.count()):
             s = self.pick.itemData(i)
-            text = f'ZED 2i  ·  {s}' + ('  ·  DEPTH' if s in self.cells and self.cells[s].depth_on else '')
+            text = f'ZED 2i {s}' + (', depth' if s in self.cells and self.cells[s].depth_on else '')
             if self.pick.itemText(i) != text:
                 self.pick.setItemText(i, text)
         mode = cam and (self.active, cam['resolution'], cam['fps'])
@@ -898,13 +904,15 @@ class CamerasWorkspace(QWidget):
             self.fill_fps(cam['resolution'], cam['fps'])
         for w in (self.res, self.fps):
             w.setEnabled(bool(cam) and self.on_mode is not None and not self.recording)
-        self.sn.setText(f'SN  {self.active}' if self.active is not None else '')
+            w.setToolTip('Locked while recording' if self.recording else
+                         'Resolution and frame rate of the active camera (restarts the preview)')
+        self.sn.setText(f'Serial {self.active}' if self.active is not None else '')
         panel = self.active in self.cells and self.cells[self.active].panel.isVisible()
         self.gear.setChecked(panel)
         cal = self.T.get(self.active) is not None
         self.ticks['lidar'].setEnabled(cal)
         if not cal:
-            self.ticks['lidar'].setToolTip('Needs this camera\'s camera-lidar calibration (Calibrate tab)')
+            self.ticks['lidar'].setToolTip('Needs this camera\'s camera-lidar calibration (Calibrate step)')
         shown = self.shown_cells()
         conf = self.ticks['conf']
         conf.blockSignals(True)
@@ -1000,8 +1008,8 @@ class CamerasWorkspace(QWidget):
         self.cloud.set_layers(layers)
         notes = []
         if not with_depth:
-            notes.append('NO DEPTH: switch DEPTH on for a camera')
+            notes.append('No depth yet. Switch Depth on for a camera.')
         if beside:
-            notes.append(f"NOT CALIBRATED TO THE LIDAR: {', '.join(beside)} placed beside, not fused")
+            notes.append(f"Not calibrated to the lidar: {', '.join(beside)} placed beside, not fused")
         self.note.setText('\n'.join(notes))
         self.boxes.adjustSize()

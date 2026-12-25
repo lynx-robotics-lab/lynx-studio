@@ -10,7 +10,7 @@ from ..display_panel import flag, spin
 from ..widgets import H, L, div
 from ..zed import depth as D
 
-PRESET_NAMES = (('fast', 'FAST'), ('balanced', 'BALANCED'), ('dense', 'DENSE'))
+PRESET_NAMES = (('fast', 'Fast'), ('balanced', 'Balanced'), ('dense', 'Dense'))
 
 
 def slider(cb, tracking=True):
@@ -46,9 +46,9 @@ class DepthPanel(QScrollArea):
         v.setSpacing(6)
         ed = cell.edit
 
-        tips = {'fast': 'NEURAL LIGHT, SDK confidence, no fill: the lightest neural depth',
-                'balanced': 'NEURAL, SDK confidence, no fill',
-                'dense': 'NEURAL PLUS, confidence 100, fill holes: the most pixels, some of them estimated'}
+        tips = {'fast': 'Neural light, SDK confidence, no fill: the lightest neural depth',
+                'balanced': 'Neural, SDK confidence, no fill',
+                'dense': 'Neural plus, confidence 100, fill holes: the most pixels, some of them estimated'}
         self.presets = QWidget()  # the presets, each with the valid depth last seen with it underneath
         g = QGridLayout(self.presets)
         g.setContentsMargins(0, 0, 0, 0)
@@ -68,11 +68,11 @@ class DepthPanel(QScrollArea):
             lab.setToolTip('Valid depth (pixels with a depth / all pixels) last seen with this preset on this camera')
             g.addWidget(lab, 1, i)
         self.presets.group.idClicked.connect(lambda i: cell.apply_preset(PRESET_NAMES[i][0]))
-        reset = button('RESET TO DEFAULTS', 'NEURAL LIGHT, the SDK\'s confidence (95 / 100), no fill, full range', cell.reset_depth)
+        reset = button('Reset to defaults', 'Neural light, the SDK\'s confidence (95 / 100), no fill, full range', cell.reset_depth)
 
         self.mode = QComboBox()
         for m in D.MODES:
-            self.mode.addItem(D.MODE_LABELS[m], m)
+            self.mode.addItem(D.MODE_LABELS[m].capitalize(), m)
         self.mode.setToolTip('Depth algorithm. Changing it re-opens the camera (about 2 s of preview)')
         self.mode.activated.connect(lambda i: ed(mode=self.mode.itemData(i)))
         self.conf = slider(lambda x: ed(confidence=x))
@@ -96,17 +96,17 @@ class DepthPanel(QScrollArea):
         self.stab_v = L('', 'metaw')
         self.stab.sliderMoved.connect(lambda x: self.stab_v.setText(str(x)))
 
-        self.cauto = flag('AUTO', 'Colour scale from the 2nd to the 98th percentile of the depth', lambda on: ed(cmap_auto=on))
+        self.cauto = flag('Auto', 'Colour scale from the 2nd to the 98th percentile of the depth', lambda on: ed(cmap_auto=on))
         self.clo = spin(0, 100, 0.5, ' m', lambda x: ed(cmap_min=x), 1)
         self.chi = spin(0.1, 100, 0.5, ' m', lambda x: ed(cmap_max=x), 1)
         for sp in (self.clo, self.chi):
             sp.setFixedWidth(64)
 
-        self.measure = flag('MEASURE', 'Click a point on the image or depth for its depth and XYZ; click a second for the '
+        self.measure = flag('Measure', 'Click a point on the image or depth for its depth and XYZ; click a second for the '
                             '3D distance between them', cell.set_measure)
-        clear = button('CLEAR', 'Remove the measured points', cell.clear_measure)
-        self.save_cloud = QPushButton('SAVE CLOUD .PLY')
-        self.save_depth = QPushButton('SAVE DEPTH .PNG + .NPY')
+        clear = button('Clear', 'Remove the measured points', cell.clear_measure)
+        self.save_cloud = QPushButton('Save cloud (.ply)')
+        self.save_depth = QPushButton('Save depth (.png, .npy)')
         for b, kind, tip in ((self.save_cloud, 'ply', 'The point cloud at the camera\'s full resolution, coloured by the image'),
                              (self.save_depth, 'depth', '16-bit PNG in mm and float32 .npy in metres, full resolution')):
             b.setObjectName('mt')
@@ -116,15 +116,15 @@ class DepthPanel(QScrollArea):
 
         cap = lambda t: L(t, 'meta')
         valued = lambda t, val: H(cap(t), None, val, spacing=4)
-        self.title = L('DEPTH SETTINGS', 'h')
+        self.title = L('Depth settings', 'h')
         v.addLayout(H(self.title, None, button('×', 'Close', cell.toggle_panel), spacing=4))
         left = lambda *w: H(*w, None, spacing=0)
-        for item in (cap('PRESET  ·  VALID DEPTH LAST SEEN'), self.presets, left(reset), div(),
-                     cap('DEPTH MODE'), self.mode, L('re-opens the camera', 'meta'),
-                     valued('CONFIDENCE', self.conf_v), self.conf, valued('TEXTURE CONFIDENCE', self.tconf_v), self.tconf,
-                     self.fill, cap('RANGE  (re-opens)'), H(L('MIN', 'meta'), self.min, L('MAX', 'meta'), self.max, None, spacing=6),
-                     valued('STABILIZATION  (re-opens)', self.stab_v), self.stab, div(),
-                     cap('DEPTH COLOUR RANGE'), H(self.cauto, self.clo, self.chi, None, spacing=6), div(),
+        for item in (cap('Preset, with valid depth last seen'), self.presets, left(reset), div(),
+                     cap('Depth mode'), self.mode, L('Re-opens the camera', 'meta'),
+                     valued('Confidence', self.conf_v), self.conf, valued('Texture confidence', self.tconf_v), self.tconf,
+                     self.fill, cap('Range (re-opens)'), H(L('Min', 'meta'), self.min, L('Max', 'meta'), self.max, None, spacing=6),
+                     valued('Stabilization (re-opens)', self.stab_v), self.stab, div(),
+                     cap('Depth colour range'), H(self.cauto, self.clo, self.chi, None, spacing=6), div(),
                      left(self.measure, clear), left(self.save_cloud), left(self.save_depth), self.saved):
             (v.addLayout if not isinstance(item, QWidget) else v.addWidget)(item)
         v.addStretch(1)
@@ -159,7 +159,7 @@ class DepthPanel(QScrollArea):
     def set_valid(self, seen):
         """`seen`: preset name -> valid fraction last seen with it."""
         for k, lab in self.valid_labels.items():
-            lab.setText(f'{seen[k] * 100:.0f} %' if k in seen else '—')
+            lab.setText(f'{seen[k] * 100:.0f} %' if k in seen else '')
 
     def set_depth_live(self, on):
         """Snapshots need depth running."""

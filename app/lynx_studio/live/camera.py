@@ -7,27 +7,33 @@ from PySide6.QtWidgets import QPushButton, QSizePolicy, QWidget
 
 from ..calib.camlidar_flow import K_of
 from ..calib.camlidar_flow import overlay as project_points
-from ..fonts import MONO
+from ..fonts import SANS
 from ..theme import MODES, T
 from ..zed import shm
 
 POLL_MS = 66  # ~15 Hz: plenty for aiming a camera, and a 960x540 copy is ~1.5 MB
 
 
+def tnum(font):
+    """`font` with digits of one width, for figures drawn over a moving image."""
+    font.setFeature(QFont.Tag('tnum'), 1)
+    return font
+
+
 def overlay(serial, st):
     """(top line, bottom line, is it live) from the camera's entry in rigd's `zed` status (None: rigd not running it)."""
-    top = f'ZED 2I  {serial}'
+    top = f'ZED 2i {serial}'
     if not st:
-        return top, 'NOT RUNNING', False
+        return top, 'Not running', False
     state = st.get('state')
     if state == 'running':
         lat = (st.get('latency_ms') or {}).get('mean')  # lynx-zed: host receive - image timestamp, mean over its last second
-        return top, f"{st.get('fps') or 0:.1f} FPS  ·  " + (f'{lat:.0f} MS LATENCY  ·  ' if lat is not None else '') + \
-            f"{st.get('dropped') or 0} DROPPED", True
+        return top, f"{st.get('fps') or 0:.1f} fps, " + (f'{lat:.0f} ms latency, ' if lat is not None else '') + \
+            f"{st.get('dropped') or 0} dropped", True
     if state in ('opening', 'starting'):
-        return top, 'OPENING CAMERA…', False
+        return top, 'Opening camera…', False
     err = st.get('error') or st.get('last_exit')
-    return top, f"{(state or 'unknown').upper()}{': ' + err if err else ''}", False
+    return top, f"{(state or 'unknown').capitalize()}{': ' + err if err else ''}", False
 
 
 def draw_marks(p, box, marks, text):
@@ -42,7 +48,7 @@ def draw_marks(p, box, marks, text):
     if len(pts) == 2:
         p.setPen(QPen(acc, 1.5, Qt.DashLine))
         p.drawLine(pts[0], pts[1])
-    p.setFont(QFont(MONO, 8))
+    p.setFont(tnum(QFont(SANS, 9)))
     for i, q in enumerate(pts):
         p.setPen(QPen(QColor(0, 0, 0), 3))
         p.setBrush(Qt.NoBrush)
@@ -61,7 +67,7 @@ def draw_marks(p, box, marks, text):
     p.restore()
 
 
-PAUSED_TEXT = 'OFF WHILE RECORDING'
+PAUSED_TEXT = 'Off while recording'
 TILE_BTN = ("QPushButton#mt { background: rgba(0, 0, 0, 150); padding: 2px 6px; margin: 0; color: #c2c2c2; }"
             "QPushButton#mt:hover { color: #ffffff; }")
 
@@ -77,7 +83,7 @@ class CameraView(QWidget):
         self.proj = None  # (lidar points (N,3) in the Livox frame, T_cam_lidar 4x4): drawn on the image, range-coloured
         self.marks, self.mark_text = [], None  # the measure tool's points (normalised) and readout
         self.paused = self.recording = False  # while recording the image is off (nothing read or drawn) until Show
-        self.show_b, self.hide_b = QPushButton('Show camera', self), QPushButton('HIDE VIEW', self)
+        self.show_b, self.hide_b = QPushButton('Show camera', self), QPushButton('Hide view', self)
         self.show_b.setObjectName('outline')
         self.show_b.setToolTip('The camera image is off while recording; this turns it on')
         self.hide_b.setObjectName('mt')
@@ -180,23 +186,23 @@ class CameraView(QWidget):
             p.drawImage(box, self.img)
             draw_marks(p, box, self.marks, self.mark_text)
         if self.paused:
-            p.setFont(QFont(MONO, 9))
+            p.setFont(QFont(SANS, 10))
             p.setPen(QColor(MODES['Black']['fg2']))
             p.drawText(box.adjusted(0, 0, 0, -40), Qt.AlignCenter, PAUSED_TEXT)
         top, bottom, live = overlay(self.serial, self.st)
-        p.setFont(QFont(MONO, 8))
+        p.setFont(tnum(QFont(SANS, 9)))
         for y, text, col in ((box.top() + 4, top, 'fg2'), (box.bottom() - 18, bottom, 'ok' if live else 'warn' if self.st else 'fg3')):
             r = p.fontMetrics().boundingRect(text)
-            p.fillRect(QRectF(box.left() + 4, y, r.width() + 10, 14), QColor(0, 0, 0, 150))
+            p.fillRect(QRectF(box.left() + 4, y - 1, r.width() + 12, 16), QColor(0, 0, 0, 150))
             p.setPen(QColor(MODES['Black'][col]))  # on a dark box over the image: the dark mode's inks in either mode
-            p.drawText(QRectF(box.left() + 9, y, r.width() + 4, 14), Qt.AlignLeft | Qt.AlignVCenter, text)
+            p.drawText(QRectF(box.left() + 10, y - 1, r.width() + 6, 16), Qt.AlignLeft | Qt.AlignVCenter, text)
         p.end()
 
 
 class CameraStrip(QWidget):
     """One tile per camera, stacked top to bottom ('right' of the lidar view) or left to right ('bottom'), each as large as
     the strip allows at 16:9. Double-click a tile to give it the whole strip (again to restore). Each tile has a
-    PROJECT LIDAR toggle, enabled when calibration.json has that camera's T_cam_lidar."""
+    Project lidar toggle, enabled when calibration.json has that camera's T_cam_lidar."""
     projectionChanged = Signal()
 
     def __init__(self, parent=None):
@@ -214,13 +220,13 @@ class CameraStrip(QWidget):
         for s in serials:
             v = self.tiles[s] = CameraView(s, self)
             v.doubleClicked.connect(lambda s=s: self.maximise(s))
-            b = self.toggles[s] = QPushButton('PROJECT LIDAR', v)
+            b = self.toggles[s] = QPushButton('Project lidar', v)
             b.setObjectName('mt')
             b.setCheckable(True)
             cal = self.T.get(s) is not None
             b.setEnabled(cal)
             b.setToolTip('Overlay the lidar points on the image, coloured by range' if cal
-                         else 'Calibrate camera \u2194 lidar first (Calibrate tab)')
+                         else 'Calibrate this camera to the lidar first (Calibrate step)')
             b.setStyleSheet("QPushButton#mt { background: rgba(0, 0, 0, 150); padding: 2px 6px; margin: 0; color: #c2c2c2; }"
                             "QPushButton#mt:checked { color: #ffffff; } QPushButton#mt:disabled { color: #898989; }")
             b.toggled.connect(self.projectionChanged)

@@ -112,7 +112,7 @@ def test_depth_defaults_off_and_follows_the_switch(qapp, xdg, tmp_path, monkeypa
     cell.dbtn.click()
     assert shm.depth_wanted(1234) and Settings().view_mode(1234) == 'depth'
     ws.on_status({'1234': {'state': 'running', 'depth': 'paused'}})
-    assert cell.depth.note == 'DEPTH PAUSED WHILE RECORDING'
+    assert cell.depth.note == 'Depth paused while recording'
     cell.set_view('sbs')
     assert shm.view_request(1234) == ('sbs', 'depth') and Settings().cam_view(1234) == ('sbs', 'depth')
     assert cell.image.source == shm.view_path(1234)
@@ -129,8 +129,8 @@ def test_depth_defaults_off_and_follows_the_switch(qapp, xdg, tmp_path, monkeypa
     ws.layout_t.group.button(1).click()
     assert Settings().cams_ws['layout'] == 'all' and cell.isVisibleTo(ws) and ws.cam_ticks.isVisibleTo(ws)
     assert C.header_text(cams[0], {'state': 'running', 'fps': 29.97, 'dropped': 2, 'temperature_c': {'imu': 36.4}, 'link_mbps': 5000.0}) \
-        == '30.0 FPS  ·  2 DROPPED  ·  36.4 °C  ·  USB 3  ·  HD720 @ 30'
-    assert C.header_text(cams[0], None) == 'NOT RUNNING  ·  HD720 @ 30'
+        == '30.0 fps, 2 dropped, 36.4 °C, USB 3, HD720 at 30 fps'
+    assert C.header_text(cams[0], None) == 'Not running, HD720 at 30 fps'
 
 
 def test_split_and_viewer_are_saved_and_restored(qapp, xdg):
