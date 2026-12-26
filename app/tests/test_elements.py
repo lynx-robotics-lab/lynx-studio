@@ -5,10 +5,10 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QFont, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QListWidget, QVBoxLayout, QWidget
 
 from lynx_studio import elements as E, pointstyle, progress, theme, widgets
 
@@ -349,3 +349,68 @@ def test_a_swallowed_press_takes_its_release_with_it(qapp, double_click):
     double_click(w, w)
     assert w.releases == 1
     w.close()
+
+
+# ---------------------------------------------------------------- which clicks the guard swallows (Lynx Forge's test_guard)
+def _mouse(qapp, widget, kind, at, pos, where, held=Qt.LeftButton):
+    button = Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton
+    e = QMouseEvent(kind, pos, where, button, Qt.NoButton if kind == QEvent.MouseButtonRelease else held, Qt.NoModifier)
+    e.setTimestamp(at)
+    qapp.sendEvent(widget, e)
+
+
+def _click(qapp, widget, at, where=QPointF(700, 700), pos=QPointF(50, 20)):
+    _mouse(qapp, widget, QEvent.MouseButtonPress, at, pos, where)
+    _mouse(qapp, widget, QEvent.MouseButtonRelease, at and at + 10, pos, where)
+
+
+def _counted(qapp, *texts):
+    buttons, acted = [E.btn(t) for t in texts], []
+    for b in buttons:
+        b.clicked.connect(lambda: acted.append(1))
+        b.resize(100, 40)
+        b.show()
+    qapp.processEvents()
+    return buttons, acted
+
+
+def test_a_swallowed_click_does_not_restart_the_time_and_no_time_is_never_swallowed(qapp):
+    (b,), acted = _counted(qapp, 'Go')
+    gap = qapp.doubleClickInterval() * 3 // 4  # 300 ms of the usual 400
+    for n in range(5):
+        _click(qapp, b, 5_000_000 + n * gap)
+    assert len(acted) == 3  # every other one, not only the first
+    for _ in range(3):
+        _click(qapp, b, 0)
+    assert len(acted) == 6
+    b.close()
+
+
+def test_a_triple_click_over_something_new_acts_once(qapp):
+    (first, second), acted = _counted(qapp, 'Go', 'Cancel')
+    for w, at in ((first, 3_000_000), (second, 3_000_220), (second, 3_000_440)):  # each within the time of the last
+        _click(qapp, w, at)
+    assert len(acted) == 1
+    first.close()
+    second.close()
+
+
+def test_moving_while_a_swallowed_click_is_held_drags_nothing(qapp):
+    rows, b = QListWidget(), E.btn('Go')
+    rows.setSelectionMode(QListWidget.ExtendedSelection)
+    rows.addItems(['one', 'two', 'three'])
+    for w in (rows, b):
+        w.resize(200, 100)
+        w.show()
+    qapp.processEvents()
+    E.guard(rows.viewport())
+    at_row = [QPointF(rows.visualItemRect(rows.item(k)).center()) for k in range(3)]
+    here = QPointF(500, 500)
+    _click(qapp, rows.viewport(), 1_000_000, QPointF(1, 1), at_row[0])
+    _click(qapp, b, 2_000_000, here, at_row[0])
+    _mouse(qapp, rows.viewport(), QEvent.MouseButtonPress, 2_000_100, at_row[1], here)  # swallowed
+    _mouse(qapp, rows.viewport(), QEvent.MouseMove, 2_000_110, at_row[2], here + QPointF(8, 8))
+    _mouse(qapp, rows.viewport(), QEvent.MouseButtonRelease, 2_000_120, at_row[2], here + QPointF(8, 8))
+    assert [i.text() for i in rows.selectedItems()] == ['one']
+    rows.close()
+    b.close()

@@ -35,6 +35,8 @@ class _Guard(QObject):
         t = e.type()
         if t in _KEYS:
             return e.isAutoRepeat() and e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space)
+        if t == QEvent.MouseMove:  # nor may a swallowed click drag: a list would pick the rows passed over
+            return self.swallowed and bool(e.buttons() & Qt.LeftButton)
         if t not in _PRESSES and t != QEvent.MouseButtonRelease or e.button() != Qt.LeftButton:
             return False
         here = e.globalPosition().toPoint()
@@ -46,6 +48,8 @@ class _Guard(QObject):
                           and 0 <= e.timestamp() - self.at < QApplication.doubleClickInterval()
                           and (here - self.where).manhattanLength() <= QApplication.styleHints().startDragDistance()
                           and not (w.property('repeats') and w == self.last))
+        if self.swallowed and w != self.last:  # a third click of the same gesture, over something new
+            self.at = e.timestamp()
         return self.swallowed
 
 
