@@ -9,7 +9,7 @@ import time
 import numpy as np
 import pytest
 import rigpy
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
 
 from lynx_studio import progress
@@ -897,6 +897,39 @@ def test_the_lock_after_an_end_goes_by_itself_with_no_sensors_running(qapp, win)
     scr.on_view(dead('disk full'))
     assert not scr.rec.isEnabled()
     wait_until(qapp, scr.rec.isEnabled, 5)  # rigd is gone: no more statuses
+
+
+@pytest.mark.parametrize('end', ('died', 'outside', 'failed start'))
+def test_the_lock_goes_although_its_timer_fires_early(qapp, win, monkeypatch, end):
+    """Qt may fire a one-shot timer up to 5 % early, and with rigd gone nothing else asks the button again."""
+    scr, timers = live(win), []
+    win.rigd.blockSignals(True)  # rigd is gone: no status will refresh the button (nor any other of the window's)
+    with monkeypatch.context() as m:
+        m.setattr(S.QTimer, 'singleShot', lambda *a: timers.append(a))  # the start's timer must not cover for the end's
+        scr.on_view(live_view('record', state='starting' if end == 'failed start' else 'running'))
+        scr.started_at, before = -10.0, len(timers)
+        scr.on_view(live_view(state='idle') if end == 'outside' else dead('disk full'))
+    assert len(timers) == before + 1 and not scr.rec.isEnabled()
+    scr.started_at = time.monotonic() - S.STOP_GUARD_S + 0.04  # it fires now, with 40 ms of the lock to run
+    timers[-1][-1]()
+    assert not scr.rec.isEnabled()
+    wait_until(qapp, scr.rec.isEnabled, 3)
+
+
+def test_a_rebuild_inside_the_locked_second_calls_no_deleted_screen(qapp, win, monkeypatch):
+    errors = []
+    monkeypatch.setattr('sys.excepthook', lambda *a: errors.append(a[1]))
+    scr = live(win)
+    scr.on_view(live_view('record'))
+    scr.on_view(dead('disk full'))
+    win.build('White')
+    qapp.sendPostedEvents(None, QEvent.DeferredDelete)  # the old screen really goes
+    new = win.stack.widget(0)
+    end = time.monotonic() + S.STOP_GUARD_S + 0.4
+    while time.monotonic() < end:
+        qapp.processEvents()
+        time.sleep(0.01)
+    assert new is not scr and new.rec.isEnabled() and not errors
 
 
 def test_sensors_that_were_running_did_not_fail_to_start(qapp, win, monkeypatch):

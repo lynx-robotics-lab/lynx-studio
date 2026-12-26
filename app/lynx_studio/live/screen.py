@@ -1002,7 +1002,14 @@ class LiveScreen(QWidget):
     def lock_rec(self):
         """A recording has just started or ended: the big button and Ctrl+R wait STOP_GUARD_S."""
         self.started_at = time.monotonic()
-        QTimer.singleShot(int(STOP_GUARD_S * 1000) + 20, self, self.refresh_rec)  # idle sends no more statuses
+        QTimer.singleShot(int(STOP_GUARD_S * 1000) + 20, self, self.unlock_rec)  # idle sends no more statuses
+
+    def unlock_rec(self):
+        """Qt may fire a timer early (by up to 5 %): while the lock still runs, ask again, or the button stays off."""
+        if self.rec_locked():
+            QTimer.singleShot(50, self, self.unlock_rec)
+        else:
+            self.refresh_rec()
 
     def rec_locked(self):
         return time.monotonic() - self.started_at < STOP_GUARD_S
