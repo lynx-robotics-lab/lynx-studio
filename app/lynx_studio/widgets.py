@@ -142,6 +142,7 @@ def ibtn(name, tip='', size=18, color=None):
     b.setIcon(icon(name, color, size))
     b.setIconSize(QSize(size, size))
     b.setToolTip(tip)
+    b.setAccessibleName(tip)
     return b
 
 
@@ -211,7 +212,7 @@ class ThemeSwitch(QPushButton):
         self.setAttribute(Qt.WA_Hover)
         self.setFixedSize(46, 24)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(f"{'Black' if mode == 'Black' else 'White'} mode — click for {'White' if mode == 'Black' else 'Black'}")
+        self.setToolTip(f"{mode} mode. Click for {'White' if mode == 'Black' else 'Black'}.")
         self.setAccessibleName('Colour mode')
         self.clicked.connect(lambda: on_toggle('White' if self.mode == 'Black' else 'Black'))
 

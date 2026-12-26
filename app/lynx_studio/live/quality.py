@@ -33,7 +33,7 @@ ZED_SLOTS = ('zed1', 'zed2')
 MARKERS = (('livox', 'Livox', False), ('sbg', 'SBG', True), ('zed1', 'ZED 1', False), ('zed2', 'ZED 2', False))
 MARKER_TIPS = {'livox': 'Livox Mid-360: accelerometer tilt, no heading', 'sbg': 'SBG Ellipse-D: EKF orientation',
                'zed1': 'ZED 2i 1: SDK IMU orientation, heading not referenced', 'zed2': 'ZED 2i 2: SDK IMU orientation, heading not referenced'}
-EKF_MODES = ('UNINITIALIZED', 'VERTICAL_GYRO', 'AHRS', 'NAV_VELOCITY', 'NAV_POSITION')  # sbg.ekf.mode
+EKF_MODES = ('uninitialized', 'vertical gyro', 'AHRS', 'nav velocity', 'nav position')  # sbg.ekf.mode
 YAW_NOTE = 'Yaw is clockwise-positive (compass sense).'
 MAG_GOOD = ('GOOD', 'OK')  # ZED magnetometer heading states that are shown as the heading
 
@@ -191,7 +191,7 @@ class QualityPanel(QWidget):
         mk.set_quat(q)
         why = {'NOT_CALIBRATED': 'magnetometer not calibrated: calibrate it in ZED Sensor Viewer',
                'MAG_NOT_AVAILABLE': 'no magnetometer data', 'NOT_GOOD': 'magnetic heading not good (interference?)'}
-        mk.set_yaw(yaw_text('REL', -math.degrees(yaw), state=state or 'NO DATA'),
+        mk.set_yaw(yaw_text('REL', -math.degrees(yaw), state=state or 'no data'),
                    ' '.join(tip + ['Yaw relative to where the camera was opened, drifts; the heading axis is dashed.',
                                    (why.get(state, f'magnetometer state {state}') if state else 'no magnetometer state yet') + '.']))
 

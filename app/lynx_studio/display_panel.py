@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QColorDialog, QDoubleSpinBox, QFrame, QGridLayout,
 from .icons import swatch
 from .pointstyle import AXES, GRADIENTS, TRANSFORMERS
 from .theme import T, to_hex
-from .widgets import H, L, ibtn, toggles
+from .widgets import H, L, ibtn, segments
 
 
 def gear_button(on_click, parent=None):
@@ -28,8 +28,9 @@ def flag(text, tip, cb):
     return b
 
 
-def spin(lo, hi, step, suffix, cb, decimals=1):
+def spin(name, lo, hi, step, suffix, cb, decimals=1):
     sp = QDoubleSpinBox()
+    sp.setAccessibleName(name)
     sp.setRange(lo, hi)
     sp.setSingleStep(step)
     sp.setDecimals(decimals)
@@ -70,21 +71,24 @@ class DisplayPanel(QFrame):
             g.addWidget(box, i, 1)
             self.rows[key] = (lab, box)
 
-        self.by = toggles([t.capitalize() for t in TRANSFORMERS], 0, lambda i: self.set(transformer=TRANSFORMERS[i]))
+        self.by = segments([t.capitalize() for t in TRANSFORMERS], 0, lambda i: self.set(transformer=TRANSFORMERS[i]))
         self.by.setToolTip('What colours the points: the sensor colour, intensity, one axis, or height (Z)')
-        self.axis = toggles(list(AXES), 2, lambda i: self.set(axis=i))
-        self.grad = toggles(['Rainbow', 'Min / max', 'Lynx'], 0, lambda i: self.set(gradient=GRADIENTS[i]))
+        self.axis = segments(list(AXES), 2, lambda i: self.set(axis=i))
+        self.grad = segments(['Rainbow', 'Min / max', 'Lynx'], 0, lambda i: self.set(gradient=GRADIENTS[i]))
         self.inv = flag('Invert', 'Swap the ends of the gradient', lambda on: self.set(invert=on))
         self.cmin, self.cmax = QPushButton(), QPushButton()
-        for b, field in ((self.cmin, 'c_min'), (self.cmax, 'c_max')):
+        for b, field, words in ((self.cmin, 'c_min', 'Colour of the lowest value'),
+                                (self.cmax, 'c_max', 'Colour of the highest value')):
             b.setObjectName('legend')
             b.setIconSize(QSize(12, 12))
-            b.setToolTip('Pick the colour')
+            b.setToolTip(words)
+            b.setAccessibleName(words)
             b.clicked.connect(lambda _=False, f=field: self.pick(f))
         self.auto = flag('Auto', 'Use the lowest and highest value in the cloud', lambda on: self.set(auto=on))
-        self.lo, self.hi = (spin(-10000, 10000, 1, '', lambda v, e=e: self.bound(e, v), 2) for e in (0, 1))
-        self.size = spin(1, 20, 0.5, ' px', lambda v: self.set(size=v))
-        self.decay = spin(0, 30, 0.5, ' s', lambda v: self.set(decay=v))
+        self.lo, self.hi = (spin(name, -10000, 10000, 1, '', lambda v, e=e: self.bound(e, v), 2)
+                            for e, name in enumerate(('Lowest value', 'Highest value')))
+        self.size = spin('Point size', 1, 20, 0.5, ' px', lambda v: self.set(size=v))
+        self.decay = spin('Decay time', 0, 30, 0.5, ' s', lambda v: self.set(decay=v))
         for sp in (self.lo, self.hi, self.size, self.decay):
             sp.setFixedWidth(78)
         row('flat', 'Colour', L('One colour per sensor: click its name, bottom-left of the view.', 'body', wrap=True))

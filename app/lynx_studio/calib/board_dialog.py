@@ -53,6 +53,7 @@ class BoardDialog(QDialog):
         grid = QGridLayout()
         for i, (label, w) in enumerate((('Squares X', self.sx), ('Squares Y', self.sy), ('Square', self.square), ('Marker', self.marker),
                                         ('Measured square', self.measured), ('Dictionary', self.dict), ('Paper (landscape)', self.paper))):
+            w.setAccessibleName(label)
             grid.addWidget(L(label, 'meta'), i, 0)
             grid.addWidget(w, i, 1)
         grid.addWidget(self.default_b, 6, 2)

@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QLabel, QLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from . import brand, theme
 from .display_panel import DisplayPanel, gear_button
-from .fonts import MONO
+from .fonts import MONO, SANS
 from .legend import SENSORS, Legend
 from .pointstyle import DecayBuffer, PointStyle, bounds, channel, colorize
 from .theme import T, to_rgb
@@ -30,6 +30,7 @@ VERTEX = np.dtype([('p', '<f4', 3), ('c', 'u1', 4)])  # 16 B/vertex, interleaved
 CMODES = ('flat', 'intensity', 'height')  # the Sensor / Intensity / Height toggles are shortcuts for these transformers
 GROUND_Z = -1.6  # the range rings sit on the ground plane (preview2.py)
 RING_RADII = (5, 10, 15, 20, 25)
+MAX_DIST = 500.0  # the eye's furthest from what it looks at, by the wheel
 FOV = math.degrees(2 * math.atan(0.5))  # the preview's focal length f = viewport height
 # preset: (yaw, pitch, distance); eye = center + dist * (cos p cos y, cos p sin y, sin p), +z up
 PRESETS = {'3D': (math.radians(62), math.radians(30), 28.0), 'Top': (math.radians(-90), math.pi / 2, 23.0),
@@ -305,7 +306,7 @@ class PointViewport(QOpenGLWidget):
         y = e.angleDelta().y()
         if not y:  # horizontal scroll
             return
-        self.dist = max(1.0, min(500.0, self.dist * 0.9 ** (y / 120)))  # 120 = one notch; touchpads send less
+        self.dist = max(1.0, min(MAX_DIST, self.dist * 0.9 ** (y / 120)))  # 120 = one notch; touchpads send less
         self.update()
 
     def resizeEvent(self, e):
@@ -331,8 +332,9 @@ class PointViewport(QOpenGLWidget):
         """Cover the widget with a plain message instead of a silent blank viewport."""
         self.gl = None
         if self.gl_msg is None:
-            self.gl_msg = QLabel('OPENGL 3.3 UNAVAILABLE', self, alignment=Qt.AlignCenter)
-            self.gl_msg.setStyleSheet(f"background: {T['void']}; color: {T['warn']}; font: 11pt '{MONO}';")
+            self.gl_msg = QLabel('The 3D view needs OpenGL 3.3, which is not available here.', self, alignment=Qt.AlignCenter)
+            self.gl_msg.setWordWrap(True)
+            self.gl_msg.setStyleSheet(f"background: {T['void']}; color: {T['warn']}; font: 15px '{SANS}';")
             self.gl_msg.lower()  # legend and toggles stay on top
         self.gl_msg.setGeometry(self.rect())
         self.gl_msg.show()
@@ -441,10 +443,15 @@ class PointViewport(QOpenGLWidget):
             p.drawText(QRectF(0, Hh - 24, W - 20, 14), Qt.AlignRight, cap)
         if self.counts:
             text = f'{len(self.data):,} PTS' + ''.join(
-                f'   ·   {SHORT.get(name, name.upper())} {len(xyz):,}' for name, xyz, _, _ in self.layers)
+                f',   {SHORT.get(name, name.upper())} {len(xyz):,}' for name, xyz, _, _ in self.layers)
             p.setFont(mono(8))
-            p.setPen(QColor(T['fg3']))
-            p.drawText(16, Hh - 16, QFontMetrics(mono(8)).elidedText(text, Qt.ElideRight, max(0, right - 16)))
+            fm = QFontMetrics(mono(8))
+            text = fm.elidedText(text, Qt.ElideRight, max(0, right - 24))
+            back = QColor(T['void'])
+            back.setAlpha(200)  # legible over any points
+            p.fillRect(QRectF(10, Hh - 30, fm.horizontalAdvance(text) + 12, 20), back)
+            p.setPen(QColor(T['fg2']))
+            p.drawText(16, Hh - 16, text)
         brand.watermark(p, W, Hh, lift=66 if self.readout and self.hud else 0)  # above the readout in the bottom-right corner
         p.end()
 

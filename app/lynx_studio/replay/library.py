@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QFileDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QWidget
+from PySide6.QtWidgets import QFileDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QToolButton, QWidget
 
 from ..elements import STATES, btn
 from ..icons import icon
@@ -193,6 +193,9 @@ class Library(QWidget):
         self.search.setPlaceholderText('Search recordings')
         self.search.setAccessibleName('Search recordings')
         self.search.addAction(icon('search', T['fg3'], 16), QLineEdit.LeadingPosition)
+        for b in self.search.findChildren(QToolButton):  # Qt's own icon button in the field
+            b.setToolTip('Search')
+            b.setAccessibleName('Search')
         self.search.textChanged.connect(self.filter)
         self.list = QListWidget()
         self.list.setFocusPolicy(Qt.TabFocus)

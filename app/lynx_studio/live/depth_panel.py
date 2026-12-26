@@ -73,6 +73,7 @@ class DepthPanel(QScrollArea):
         self.mode = QComboBox()
         for m in D.MODES:
             self.mode.addItem(D.MODE_LABELS[m].capitalize(), m)
+        self.mode.setAccessibleName('Depth mode')
         self.mode.setToolTip('Depth algorithm. Changing it re-opens the camera (about 2 s of preview)')
         self.mode.activated.connect(lambda i: ed(mode=self.mode.itemData(i)))
         self.conf = slider(lambda x: ed(confidence=x))
@@ -82,23 +83,26 @@ class DepthPanel(QScrollArea):
         self.tconf.setToolTip('Texture confidence threshold: 100 keeps every pixel; lower drops pixels in low-texture areas. '
                               'Applied live')
         self.conf_v, self.tconf_v = L('', 'metaw'), L('', 'metaw')
+        for w, name in ((self.conf, 'Confidence'), (self.tconf, 'Texture confidence')):
+            w.setAccessibleName(name)
         self.fill = QCheckBox('Fill holes (estimated depth,\nnot measured)')
         self.fill.setToolTip('SDK fill mode: every pixel gets a depth, holes are interpolated. Applied live')
         self.fill.toggled.connect(lambda on: ed(fill=on))
-        self.min = spin(0, 20, 0.1, ' m', lambda x: ed(min_m=x), 2)
-        self.max = spin(0, 40, 0.5, ' m', lambda x: ed(max_m=x), 1)
+        self.min = spin('Nearest depth', 0, 20, 0.1, ' m', lambda x: ed(min_m=x), 2)
+        self.max = spin('Farthest depth', 0, 40, 0.5, ' m', lambda x: ed(max_m=x), 1)
         for sp, tip in ((self.min, 'Nearest depth computed'), (self.max, 'Farthest depth computed')):
             sp.setSpecialValueText('SDK')
             sp.setFixedWidth(74)
             sp.setToolTip(f'{tip}; SDK = the SDK\'s own limit. Re-opens the camera')
         self.stab = slider(lambda x: ed(stabilization=x), tracking=False)
         self.stab.setToolTip('Depth stabilization: temporal smoothing of static scenes (0 = off). Re-opens the camera on release')
+        self.stab.setAccessibleName('Stabilization')
         self.stab_v = L('', 'metaw')
         self.stab.sliderMoved.connect(lambda x: self.stab_v.setText(str(x)))
 
         self.cauto = flag('Auto', 'Colour scale from the 2nd to the 98th percentile of the depth', lambda on: ed(cmap_auto=on))
-        self.clo = spin(0, 100, 0.5, ' m', lambda x: ed(cmap_min=x), 1)
-        self.chi = spin(0.1, 100, 0.5, ' m', lambda x: ed(cmap_max=x), 1)
+        self.clo = spin('Depth colour from', 0, 100, 0.5, ' m', lambda x: ed(cmap_min=x), 1)
+        self.chi = spin('Depth colour to', 0.1, 100, 0.5, ' m', lambda x: ed(cmap_max=x), 1)
         for sp in (self.clo, self.chi):
             sp.setFixedWidth(64)
 

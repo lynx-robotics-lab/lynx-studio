@@ -128,10 +128,10 @@ def test_yaw_text():
     from lynx_studio.orient import yaw_text
 
     assert yaw_text('SBG', 8.14, 180.0, False) == 'Y +8.1° ±180° EKF'
-    assert yaw_text('SBG', 8.14, 0.4, True) == 'Y +8.1° ±0.4° TRUE'
-    assert yaw_text('MAG', -10.0, state='GOOD') == 'MAG 350.0° GOOD'
+    assert yaw_text('SBG', 8.14, 0.4, True) == 'Y +8.1° ±0.4° true'
+    assert yaw_text('MAG', -10.0, state='GOOD') == 'MAG 350.0° good'
     assert yaw_text('REL', -3.04) == 'REL -3.0°'
-    assert yaw_text('REL', 2.0, state='NOT_CALIBRATED') == 'REL +2.0° mag NO CAL'
+    assert yaw_text('REL', 2.0, state='NOT_CALIBRATED') == 'REL +2.0° mag no cal'
     assert len(yaw_text('REL', -123.4, state='MAG_NOT_AVAILABLE')) <= 22  # the marker's yaw line is one short line
 
 
@@ -161,9 +161,9 @@ def test_sbg_marker_axis_solid_only_with_a_valid_heading(qapp):
                               'ekf': {'roll': 0, 'pitch': 0, 'yaw': 0.142, 'yaw_std': std, 'mode': 1, 'heading_valid': valid}}
     mk = q.markers['sbg']
     q.on_status({'pid': 1, 't': 1.0, 'sbg': sbg(False, math.pi)}, {}, now=0.0)
-    assert not mk.yaw_referenced and mk.yaw_line == 'Y +8.1° ±180° EKF' and 'VERTICAL_GYRO' in mk.toolTip()
+    assert not mk.yaw_referenced and mk.yaw_line == 'Y +8.1° ±180° EKF' and 'vertical gyro' in mk.toolTip()
     q.on_status({'pid': 1, 't': 2.0, 'sbg': sbg(True, math.radians(0.4))}, {}, now=1.0)
-    assert mk.yaw_referenced and mk.yaw_line == 'Y +8.1° ±0.4° TRUE'
+    assert mk.yaw_referenced and mk.yaw_line == 'Y +8.1° ±0.4° true'
 
 
 def test_zed_marker_mag_or_relative_yaw(qapp):
@@ -173,10 +173,10 @@ def test_zed_marker_mag_or_relative_yaw(qapp):
     zed = lambda mag: {'state': 'running', 'fps': 30, 'dropped': 0, 'imu_hz': 400, 'imu_quat_xyzw': [0, 0, 0, 1], 'mag': mag}
     mk = q.markers['zed1']
     q.on_status({'pid': 1, 't': 1.0, 'zed': {'1': zed({'heading_deg': 90.0, 'state': 'GOOD', 'accuracy_deg': 5.0, 'field_uT': [1, 2, 3]})}}, {}, now=0.0)
-    assert mk.yaw_referenced and mk.yaw_line == 'MAG 90.0° GOOD'
+    assert mk.yaw_referenced and mk.yaw_line == 'MAG 90.0° good'
     assert euler(quat_to_R(mk.q))[2] == pytest.approx(-math.pi / 2)  # clockwise 90° from north
     q.on_status({'pid': 1, 't': 2.0, 'zed': {'1': zed({'heading_deg': 90.0, 'state': 'NOT_CALIBRATED'})}}, {}, now=1.0)
-    assert not mk.yaw_referenced and mk.yaw_line == 'REL +0.0° mag NO CAL' and 'Sensor Viewer' in mk.toolTip()
+    assert not mk.yaw_referenced and mk.yaw_line == 'REL +0.0° mag no cal' and 'Sensor Viewer' in mk.toolTip()
     q.on_status({'pid': 1, 't': 3.0, 'zed': {'1': zed(None)}}, {}, now=2.0)
     assert mk.yaw_line.startswith('REL')
 

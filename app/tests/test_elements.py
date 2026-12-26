@@ -323,3 +323,29 @@ def test_a_double_click_acts_once_but_the_frame_steps_take_each(qapp, xdg, doubl
         double_click(b, b)
     assert did == ['prev', 'prev', 'next', 'next', 'play']
     t.close()
+
+
+def test_a_clickable_row_is_a_button_to_screen_readers(qapp):
+    from PySide6.QtGui import QAccessible
+    from lynx_studio.elements import ClickRow
+    row, pressed = ClickRow('ok', 'Shared clock'), []
+    row.clicked.connect(lambda: pressed.append(1))
+    face = QAccessible.queryAccessibleInterface(row)
+    assert face.role() == QAccessible.Button and 'Press' in face.actionInterface().actionNames()
+    face.actionInterface().doAction('Press')
+    assert pressed == [1]
+
+
+def test_a_swallowed_press_takes_its_release_with_it(qapp, double_click):
+    """A list takes a release alone for a click (Lynx Forge found it; the guard is shared)."""
+    class Counts(QWidget):
+        releases = 0
+
+        def mouseReleaseEvent(self, e):
+            self.releases += 1
+    w = E.guard(Counts())
+    w.resize(200, 100)
+    w.show()
+    double_click(w, w)
+    assert w.releases == 1
+    w.close()

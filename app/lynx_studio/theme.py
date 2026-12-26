@@ -15,13 +15,13 @@ MODES = {
     'Black': dict(void='#17191b', chrome='#212426', raised='#2c3032', line='#33383a', edge='#6b7678',
                   fg='#f3f2ee', fg2='#d5d6d3', fg3='#a9aeae', fg4='#6f7677',
                   acc_fill='#f3f2ee', acc_ink='#f3f2ee', acc_line='#6cc9b8', on_acc='#17191b',
-                  ok='#7fd3a3', warn='#f2b95a', bad='#ff7a6e', rec='#ff7a6e', rec_fill='#d9322a', data='#6cc9b8',
+                  ok='#7fd3a3', warn='#f2b95a', bad='#ff7a6e', rec='#ff7a6e', rec_fill='#d9322a', on_rec='#ffffff', data='#6cc9b8',
                   hes=(246, 231, 184), liv=(63, 181, 163), grid=(44, 48, 50), axes=('#f3f2ee', '#6cc9b8', '#6f7677'),
                   ramp=('#2b7a78', '#6cc9b8', '#f6e7b8')),  # the 'lynx' point gradient, low to high
     'White': dict(void='#f7f8f7', chrome='#ffffff', raised='#e7ebea', line='#d9dedd', edge='#7d8685',
                   fg='#17191b', fg2='#33393a', fg3='#566062', fg4='#98a09f',
                   acc_fill='#17191b', acc_ink='#17191b', acc_line='#1c7f74', on_acc='#ffffff',
-                  ok='#1a7347', warn='#8a5600', bad='#b3261e', rec='#b3261e', rec_fill='#c9281f', data='#1c7f74',
+                  ok='#1a7347', warn='#8a5600', bad='#b3261e', rec='#b3261e', rec_fill='#c9281f', on_rec='#ffffff', data='#1c7f74',
                   hes=(138, 86, 0), liv=(28, 127, 116), grid=(217, 222, 221), axes=('#17191b', '#1c7f74', '#98a09f'),
                   ramp=('#0f4f4a', '#1c7f74', '#8a5600')),
 }
@@ -31,6 +31,11 @@ SWATCHES = {'Black': [('Cream', '#f6e7b8'), ('Teal', '#3fb5a3'), ('White', '#ece
                       ('Ice', '#7fe3ff'), ('Mint', '#7ff2c0'), ('Coral', '#ff8f7a'), ('Rose', '#ff9ad5')],
             'White': [('Ochre', '#8a5600'), ('Teal', '#1c7f74'), ('Black', '#181818'), ('Graphite', '#6b6b6b'),
                       ('Violet', '#7c5cff'), ('Green', '#1a8f5a'), ('Brick', '#c2412d'), ('Magenta', '#c2338f')]}
+
+# Studio only. What is drawn over a camera picture is the same in both themes, as the picture behind it is; so are the
+# x, y, z axes of the orientation markers.
+PICTURE = dict(ink='#ffffff', muted='#c2c2c2', faint='#898989', shade=(0, 0, 0))
+AXIS_XYZ = ('#ff5a4f', '#5ad17a', '#5a9bff')
 
 T = dict(MODES['Black'])
 T['mode'] = 'Black'
@@ -78,7 +83,8 @@ def qss(t=T):
     down = _mark('down', t['fg3'], 'M3.5 5.2 7 8.8 10.5 5.2')
     up = _mark('up', t['fg3'], 'M3.5 8.8 7 5.2 10.5 8.8')
     hover_fill, down_fill, off_fill = (_mix(t['acc_fill'], t['void'], k) for k in (.9, .78, .42))
-    rec_hover, rec_down = _mix(t['rec_fill'], t['void'], .9), _mix(t['rec_fill'], t['void'], .78)
+    shade = min(t['void'], t['fg'], key=lambda c: sum(to_rgb(c)))  # the darker: the white words stay readable
+    rec_hover, rec_down = _mix(t['rec_fill'], shade, .9), _mix(t['rec_fill'], shade, .78)
     down_bg = _mix(t['fg'], t['raised'], .1)  # pressed: a step past hover, the border stays where it is
     return f"""
 * {{ font-family: '{SANS}'; font-size: 15px; color: {t['fg']}; }}
@@ -131,7 +137,7 @@ QPushButton#primary:hover {{ background: {hover_fill}; }}
 QPushButton#primary:pressed {{ background: {down_fill}; }}
 QPushButton#primary:focus {{ border-color: {t['acc_line']}; }}
 QPushButton#primary:disabled {{ background: {off_fill}; border-color: {off_fill}; color: {t['on_acc']}; }}
-QPushButton#rec {{ background: {t['rec_fill']}; color: #ffffff; border-color: {t['rec_fill']}; font-weight: 600; }}
+QPushButton#rec {{ background: {t['rec_fill']}; color: {t['on_rec']}; border-color: {t['rec_fill']}; font-weight: 600; }}
 QPushButton#rec:hover {{ background: {rec_hover}; }}
 QPushButton#rec:pressed {{ background: {rec_down}; }}
 QPushButton#rec:focus {{ border-color: {t['acc_line']}; }}
@@ -242,4 +248,14 @@ QSlider::handle:horizontal:focus {{ border-color: {t['acc_line']}; }}
 QSlider::handle:horizontal:disabled {{ background: {t['fg4']}; border-color: {t['fg4']}; }}
 QProgressBar {{ background: {t['raised']}; border: none; border-radius: 2px; }}
 QProgressBar::chunk {{ background: {t['acc_fill']}; border-radius: 2px; }}
+QRadioButton#choice {{ border: 1px solid {t['edge']}; border-radius: 14px; padding: 12px 8px; spacing: 9px; color: {t['fg']}; }}
+QRadioButton#choice:hover {{ background: {t['chrome']}; }}
+QRadioButton#choice:pressed {{ background: {t['raised']}; }}
+QRadioButton#choice:checked {{ border: 2px solid {t['fg3']}; padding: 11px 7px; }}
+QRadioButton#choice:focus {{ border: 2px solid {t['acc_line']}; padding: 11px 7px; }}
+QRadioButton#choice:disabled {{ color: {t['fg4']}; border-color: {t['line']}; }}
+QRadioButton#choice::indicator {{ width: 14px; height: 14px; border: 2px solid {t['edge']}; border-radius: 9px;
+                                background: {t['void']}; subcontrol-position: left top; }}  /* by the first line */
+QRadioButton#choice::indicator:checked {{ width: 8px; height: 8px; border: 5px solid {t['acc_fill']}; }}
+QRadioButton#choice::indicator:disabled {{ border-color: {t['line']}; }}
 """

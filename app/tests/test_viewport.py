@@ -293,6 +293,6 @@ def test_shader_failure_shows_message_not_tracebacks(qapp, black, monkeypatch):
     v.update()
     qapp.processEvents()
     assert errors == [] and v.gl is None
-    assert v.gl_msg is not None and v.gl_msg.isVisible() and v.gl_msg.text() == 'OPENGL 3.3 UNAVAILABLE'
+    assert v.gl_msg is not None and v.gl_msg.isVisible() and v.gl_msg.text() == 'The 3D view needs OpenGL 3.3, which is not available here.'
     v.close()
     v.deleteLater()

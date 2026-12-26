@@ -12,10 +12,9 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from .fonts import MONO
-from .theme import T
+from .theme import AXIS_XYZ as AXIS_COLORS, T
 from .widgets import polyline
 
-AXIS_COLORS = ('#ff5a4f', '#5ad17a', '#5a9bff')  # x, y, z
 HALF = np.array([0.9, 0.55, 0.3])  # body box half extents (x, y, z)
 CORNERS = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]) * HALF
 EDGES = [(i, j) for i in range(8) for j in range(i + 1, 8) if bin(i ^ j).count('1') == 1]
@@ -89,13 +88,13 @@ def yaw_text(source, yaw, acc=None, state=None):
     yaw = round(yaw, 1) + 0.0  # no "-0.0°"
     if source == 'SBG':
         a = '' if acc is None else f' ±{_deg(acc)}°'
-        return f'Y {yaw:+.1f}°{a} ' + ('TRUE' if state else 'EKF')
+        return f'Y {yaw:+.1f}°{a} ' + ('true' if state else 'EKF')
     if source == 'MAG':
-        return f'MAG {yaw % 360:.1f}° {state}'
+        return f'MAG {yaw % 360:.1f}° {str(state).lower()}'
     return f'REL {yaw:+.1f}°' + (f' mag {MAG_SHORT.get(state, state)}' if state else '')
 
 
-MAG_SHORT = {'NOT_CALIBRATED': 'NO CAL', 'MAG_NOT_AVAILABLE': 'NONE', 'NOT_GOOD': 'POOR'}
+MAG_SHORT = {'NOT_CALIBRATED': 'no cal', 'MAG_NOT_AVAILABLE': 'none', 'NOT_GOOD': 'poor'}
 
 
 class RelYaw:
@@ -187,7 +186,7 @@ class OrientationMarker(QWidget):
             lines = [f'R  {math.degrees(roll):+.1f}°', f'P  {math.degrees(pitch):+.1f}°']
             yaw_line = self.yaw_line or f'Y {-math.degrees(yaw):+.1f}°'
         else:
-            lines, yaw_line = ['NO DATA'], ''  # 'NOT CONNECTED' does not fit beside the box
+            lines, yaw_line = ['No data'], ''  # 'Not connected' does not fit beside the box
         for k, text in enumerate(lines):
             p.drawText(QRectF(x, 24 + k * 14, w, 14), Qt.AlignLeft | Qt.AlignVCenter, text)
         p.drawText(QRectF(4, self.BOX - 10, self.width() - 4, 14), Qt.AlignLeft | Qt.AlignVCenter, yaw_line)

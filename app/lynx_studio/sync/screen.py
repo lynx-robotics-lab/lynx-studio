@@ -614,6 +614,9 @@ class SyncScreen(QWidget):
         self.actions.set_text(title, sub)
         self.record_btn.setVisible(not synced)
         self.next_btn.setEnabled(synced)
+        kind = 'outline' if self.target and not synced else 'primary'  # the fix above is then the one main button
+        if self.next_btn.objectName() != kind:
+            restyle(self.next_btn, kind)
 
     def show_checks(self, r, rec, down, subject):
         """Every check as a row: the one the headline is about, then the other failing ones, then the rest; rebuilt only when what they say changed (a rebuild would drop the

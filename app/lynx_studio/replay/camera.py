@@ -115,6 +115,7 @@ class ReplayCamera(QWidget):
         self.live = {'proc': None, 'key': None}  # for the clean-up below, which must not touch Qt
         self.destroyed.connect(lambda *_, live=self.live: _kill(live))  # a theme rebuild deletes this panel
         self.pick = QComboBox()
+        self.pick.setAccessibleName('Camera')
         self.pick.currentIndexChanged.connect(lambda _: self.use(self.pick.currentData()))
         self.lidar_b = QCheckBox('Lidar on the image')
         self.lidar_b.setChecked(True)

@@ -97,7 +97,7 @@ def run(argv, software=False):
                 path += SUFFIX
             write_rig(path, json.loads(rig_json))
             self.path = Path(path)
-            self.win.setWindowTitle(f'{self.path.name} · Design · Lynx Studio')
+            self.win.setWindowTitle(f'{self.path.name}, Lynx Studio Design')
             self.message.emit(f'Saved {self.path.name}')
 
         @Slot()
@@ -114,7 +114,7 @@ def run(argv, software=False):
                 self.message.emit(f'Could not open {Path(path).name}: {e}')
                 return
             self.path = Path(path)
-            self.win.setWindowTitle(f'{self.path.name} · Design · Lynx Studio')
+            self.win.setWindowTitle(f'{self.path.name}, Lynx Studio Design')
             self.rigOpened.emit(json.dumps(rig))
 
         @Slot(str, str)
@@ -134,7 +134,7 @@ def run(argv, software=False):
 
     argv_file = next((a for a in argv if a.endswith((SUFFIX, '.json'))), None)
     win = QMainWindow()
-    win.setWindowTitle('Design · Lynx Studio')
+    win.setWindowTitle('Lynx Studio Design')
     view = QWebEngineView()
     s = view.settings()
     s.setAttribute(QWebEngineSettings.LocalContentCanAccessFileUrls, True)

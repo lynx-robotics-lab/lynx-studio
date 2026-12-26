@@ -138,7 +138,7 @@ class ScenePage(QWidget):
         self.ov_c = QCheckBox('Lidar overlay on the image')
         self.ov_c.setChecked(st.overlay)
         self.ov_c.toggled.connect(lambda v: setattr(st, 'overlay', v))
-        how = steps('Turn depth on for this camera on the Record screen (NEURAL PLUS, fill off).',
+        how = steps('Turn depth on for this camera on the Record screen (Neural plus, fill off).',
                     'Point it at upright things 1–3.5 m away: the lander, boxes, a wall. Floor alone is not enough, '
                     'and depth beyond 3.5 m is not used.',
                     'Keep the rig and scene still, then capture a view. A second view with the lander moved makes the fit stronger.',
@@ -238,7 +238,7 @@ class ScenePage(QWidget):
             changed, self.depth = self.depth is not None, None
             return changed
         on = stat.get('depth') == 'on'
-        warn = [] if not on else (['mode is not NEURAL PLUS'] if stat.get('depth_mode') != 'NEURAL_PLUS' else []) + (
+        warn = [] if not on else (['mode is not Neural plus'] if stat.get('depth_mode') != 'NEURAL_PLUS' else []) + (
             ['fill is on (filled depth is made up): turn it off']
             if self.settings.depth_settings(self.st.serial).get('fill') else [])
         now = on, str(stat.get('depth_mode') or 'unknown mode').replace('_', ' '), tuple(warn)

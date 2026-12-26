@@ -3,16 +3,16 @@ headlines. Lynx Studio uses the same file: import only theme, icons, fonts and w
 
 States are 'ok', 'warn', 'bad', 'off' (not used), 'same' (unchanged), 'info' (just so) and 'none' (no icon); a status is always an icon plus words."""
 from PySide6.QtCore import QEvent, QObject, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
-                               QToolTip, QVBoxLayout, QWidget)
+from PySide6.QtGui import QAccessible, QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (QAccessibleWidget, QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton,
+                               QRadioButton, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
 
 from .fonts import SANS
 from .icons import icon
 from .theme import T
 from .widgets import ElidedLabel, H, L, V, segments, tabular
 
-__all__ = ['btn', 'guard', 'StepBar', 'ActionBar', 'check_row', 'segments', 'note', 'disclosure', 'HeadLine']
+__all__ = ['btn', 'guard', 'choice', 'StepBar', 'ActionBar', 'check_row', 'segments', 'note', 'disclosure', 'HeadLine']
 
 STATES = {'ok': ('check', 'ok', 'passed'), 'warn': ('alert', 'warn', 'needs attention'), 'bad': ('x', 'bad', 'failed'),
           'off': ('circle-dot', 'fg3', 'not used'), 'none': (None, 'fg3', ''),
@@ -28,7 +28,8 @@ _PRESSES = frozenset((QEvent.MouseButtonPress, QEvent.MouseButtonDblClick))
 
 
 class _Guard(QObject):
-    last, at, where = None, None, None  # the last click: its button, time and place
+    last, at, where = None, None, None  # the last click let through: its button, time and place
+    swallowed = False  # the last press: then its release is too (a list takes a release alone for a click)
 
     def eventFilter(self, w, e):
         t = e.type()
@@ -38,12 +39,14 @@ class _Guard(QObject):
             return False
         here = e.globalPosition().toPoint()
         if t == QEvent.MouseButtonRelease:
-            if w.rect().contains(e.position().toPoint()):
+            if not self.swallowed and w.rect().contains(e.position().toPoint()):
                 self.last, self.at, self.where = w, e.timestamp(), here
-            return False
-        return (self.at is not None and 0 <= e.timestamp() - self.at < QApplication.doubleClickInterval()
-                and (here - self.where).manhattanLength() <= QApplication.styleHints().startDragDistance()
-                and not (w.property('repeats') and w == self.last))
+            return self.swallowed
+        self.swallowed = (bool(e.timestamp()) and self.at is not None  # no time (0): nothing to tell by
+                          and 0 <= e.timestamp() - self.at < QApplication.doubleClickInterval()
+                          and (here - self.where).manhattanLength() <= QApplication.styleHints().startDragDistance()
+                          and not (w.property('repeats') and w == self.last))
+        return self.swallowed
 
 
 _GUARD = _Guard()
@@ -82,7 +85,7 @@ def btn(text, kind='', icon_name=None, tip='', large=False):
     b.setObjectName(kind or 'outline')
     b.setProperty('large', large)
     if icon_name:
-        ink = {'primary': T['on_acc'], 'rec': '#ffffff', 'quiet': T['fg3'], 'danger': T['bad']}.get(kind, T['fg'])
+        ink = {'primary': T['on_acc'], 'rec': T['on_rec'], 'quiet': T['fg3'], 'danger': T['bad']}.get(kind, T['fg'])
         set_icon(b, icon_name, ink, 19 if large else 17, bool(text))
     b.setToolTip(tip)
     if not text:
@@ -90,6 +93,15 @@ def btn(text, kind='', icon_name=None, tip='', large=False):
     b.setFocusPolicy(Qt.TabFocus)  # the ring is for the keyboard: a click leaves none
     b.setCursor(Qt.PointingHandCursor)
     return guard(b)
+
+
+def choice(name, sub):
+    """One of 2 or 3 choices that each need a line saying what they are for: a tile with the name over that line and a
+    radio dot. Put them side by side in a QButtonGroup; names alone want `segments`."""
+    b = QRadioButton(f'{name}\n{sub}')
+    b.setObjectName('choice')
+    b.setCursor(Qt.PointingHandCursor)
+    return b
 
 
 def _icon_label(size):
@@ -169,7 +181,7 @@ class StepTile(QPushButton):
         fill = QColor(T['rec_fill' if live else 'acc_fill' if on else 'raised' if over or down else 'chrome'])
         if down or (on and over):  # pressed, or hovering the current step: a shade, nothing moves
             fill = QColor.fromRgbF(*(a * .85 + b * .15 for a, b in zip(fill.getRgbF()[:3], QColor(T['fg3']).getRgbF()[:3])))
-        ink = QColor('#ffffff' if live else T['on_acc' if on else 'fg4' if off else 'fg'])
+        ink = QColor(T['on_rec' if live else 'on_acc' if on else 'fg4' if off else 'fg'])
         p.setPen(Qt.NoPen)
         p.setBrush(fill)
         p.drawRoundedRect(QRectF(self.rect()), 14, 14)
@@ -350,6 +362,29 @@ class ClickRow(CheckRow):
             p.setPen(QPen(QColor(T['acc_line']), 2))
             p.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 8, 8)
             p.end()
+
+
+class _RowAccess(QAccessibleWidget):
+    """A ClickRow is a button to a screen reader (while it can be clicked), with its own words as the name."""
+
+    def role(self):
+        return QAccessible.Button if self.object().clickable else QAccessible.Grouping
+
+    def actionNames(self):
+        return ['Press', 'SetFocus'] if self.object().clickable else []
+
+    def doAction(self, name):
+        if name == 'Press':
+            self.object().click()
+        else:
+            super().doAction(name)
+
+
+def _accessible(_key, obj):
+    return _RowAccess(obj, QAccessible.Button) if isinstance(obj, ClickRow) else None
+
+
+QAccessible.installFactory(_accessible)
 
 
 class Note(QFrame):

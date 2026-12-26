@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QPushButton, QSizePolicy, QWidget
 from ..calib.camlidar_flow import K_of
 from ..calib.camlidar_flow import overlay as project_points
 from ..fonts import SANS
-from ..theme import MODES, T
+from ..theme import MODES, PICTURE, T
 from ..zed import shm
 
 POLL_MS = 66  # ~15 Hz: plenty for aiming a camera, and a 960x540 copy is ~1.5 MB
@@ -50,7 +50,7 @@ def draw_marks(p, box, marks, text):
         p.drawLine(pts[0], pts[1])
     p.setFont(tnum(QFont(SANS, 9)))
     for i, q in enumerate(pts):
-        p.setPen(QPen(QColor(0, 0, 0), 3))
+        p.setPen(QPen(QColor(*PICTURE['shade']), 3))
         p.setBrush(Qt.NoBrush)
         p.drawEllipse(q, 5, 5)
         p.setPen(QPen(acc, 1.5))
@@ -61,15 +61,15 @@ def draw_marks(p, box, marks, text):
     if text:
         w = p.fontMetrics().horizontalAdvance(text) + 14
         r = QRectF(box.right() - w - 4, box.top() + 4, w, 16)
-        p.fillRect(r, QColor(0, 0, 0, 190))
+        p.fillRect(r, QColor(*PICTURE['shade'], 190))
         p.setPen(acc)
         p.drawText(r, Qt.AlignCenter, text)
     p.restore()
 
 
 PAUSED_TEXT = 'Off while recording'
-TILE_BTN = ("QPushButton#mt { background: rgba(0, 0, 0, 150); padding: 2px 6px; margin: 0; color: #c2c2c2; }"
-            "QPushButton#mt:hover { color: #ffffff; }")
+TILE_BTN = (f"QPushButton#mt {{ background: rgba(0, 0, 0, 150); padding: 2px 6px; margin: 0; color: {PICTURE['muted']}; }}"
+            f"QPushButton#mt:hover {{ color: {PICTURE['ink']}; }}")
 
 
 class CameraView(QWidget):
@@ -193,7 +193,7 @@ class CameraView(QWidget):
         p.setFont(tnum(QFont(SANS, 9)))
         for y, text, col in ((box.top() + 4, top, 'fg2'), (box.bottom() - 18, bottom, 'ok' if live else 'warn' if self.st else 'fg3')):
             r = p.fontMetrics().boundingRect(text)
-            p.fillRect(QRectF(box.left() + 4, y - 1, r.width() + 12, 16), QColor(0, 0, 0, 150))
+            p.fillRect(QRectF(box.left() + 4, y - 1, r.width() + 12, 16), QColor(*PICTURE['shade'], 150))
             p.setPen(QColor(MODES['Black'][col]))  # on a dark box over the image: the dark mode's inks in either mode
             p.drawText(QRectF(box.left() + 10, y - 1, r.width() + 6, 16), Qt.AlignLeft | Qt.AlignVCenter, text)
         p.end()
@@ -227,8 +227,9 @@ class CameraStrip(QWidget):
             b.setEnabled(cal)
             b.setToolTip('Overlay the lidar points on the image, coloured by range' if cal
                          else 'Calibrate this camera to the lidar first (Calibrate step)')
-            b.setStyleSheet("QPushButton#mt { background: rgba(0, 0, 0, 150); padding: 2px 6px; margin: 0; color: #c2c2c2; }"
-                            "QPushButton#mt:checked { color: #ffffff; } QPushButton#mt:disabled { color: #898989; }")
+            b.setStyleSheet(f"QPushButton#mt {{ background: rgba(0, 0, 0, 150); padding: 2px 6px; margin: 0; "
+                            f"color: {PICTURE['muted']}; }}QPushButton#mt:checked {{ color: {PICTURE['ink']}; }} "
+                            f"QPushButton#mt:disabled {{ color: {PICTURE['faint']}; }}")
             b.toggled.connect(self.projectionChanged)
             b.adjustSize()
             v.show()

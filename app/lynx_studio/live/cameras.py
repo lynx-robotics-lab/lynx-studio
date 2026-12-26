@@ -39,7 +39,7 @@ from ..calib.camlidar_flow import K_of, saved_T
 from ..fonts import SANS
 from ..orient import euler, quat_from_tilt, quat_to_R
 from ..system.usb import ZED2I_MODES
-from ..theme import T
+from ..theme import PICTURE, T
 from ..viewport import PointViewport
 from ..widgets import ElidedLabel, H, L, V, toggles
 from ..zed import depth as D
@@ -317,8 +317,8 @@ class DepthView(QWidget):
             text = f'{d:.2f} m' if math.isfinite(d) and d > 0 else 'No depth'
             tw = p.fontMetrics().horizontalAdvance(text) + 10
             x = min(pos.x() + 12, W - tw - 2)
-            p.fillRect(QRectF(x, pos.y() - 8, tw, 16), QColor(0, 0, 0, 180))
-            p.setPen(QColor('#ffffff'))
+            p.fillRect(QRectF(x, pos.y() - 8, tw, 16), QColor(*PICTURE['shade'], 180))
+            p.setPen(QColor(PICTURE['ink']))
             p.drawText(QRectF(x, pos.y() - 8, tw, 16), Qt.AlignCenter, text)
 
 
@@ -389,8 +389,9 @@ def mode_name(mode):
     return D.MODE_LABELS.get(mode, mode).capitalize()
 
 
-def combo(items, current, cb, tip=''):
+def combo(name, items, current, cb, tip=''):
     c = QComboBox()
+    c.setAccessibleName(name)
     for k, t in items:
         c.addItem(t, k)
     c.setCurrentIndex(max(0, [k for k, _ in items].index(current)) if current in [k for k, _ in items] else 0)
@@ -430,8 +431,8 @@ class CameraCell(QFrame):
         self.meta = ElidedLabel('meta')  # never forces the cell wider than its column
         self.dstats = ElidedLabel('metaw')
         self.heavy = L('', 'meta', wrap=True, color=T['warn'])
-        self.vpick = combo(VIEWS, self.view, self.set_view, 'Left image, right image, or both side by side')
-        self.mpick = combo(MEASURES, self.measure, self.set_measure_kind,
+        self.vpick = combo('Image shown', VIEWS, self.view, self.set_view, 'Left image, right image, or both side by side')
+        self.mpick = combo('Measure pane', MEASURES, self.measure, self.set_measure_kind,
                            'Depth map, the SDK\'s confidence (bright = confident) or surface normals; needs Depth')
         self.image = CameraView(self.serial)
         self.depth = DepthView()
@@ -674,6 +675,8 @@ class CamerasWorkspace(QWidget):
         self.pick.setToolTip('The active camera: Depth settings, the mode and Confidence 95 act on it; the cloud is in its frame')
         self.pick.activated.connect(lambda i: self.set_active(self.pick.itemData(i)))
         self.res, self.fps = QComboBox(), QComboBox()
+        for w, name in ((self.pick, 'Active camera'), (self.res, 'Resolution'), (self.fps, 'Frame rate')):
+            w.setAccessibleName(name)
         self.res.addItems(list(ZED2I_MODES))
         self.res.activated.connect(lambda _: self.mode_changed(True))
         self.fps.activated.connect(lambda _: self.mode_changed(False))

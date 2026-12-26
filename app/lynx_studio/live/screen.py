@@ -977,7 +977,7 @@ class LiveScreen(QWidget):
         on = v['state'] not in ('starting', 'stopping') and not (rec and time.monotonic() - self.started_at < STOP_GUARD_S)
         self.rec.setEnabled(on)
         self.rec.setText('  Stop and save' if rec else '  Record')
-        ink = (T['on_acc'] if rec else '#ffffff') if on else T['fg4']
+        ink = T['on_acc' if rec else 'on_rec'] if on else T['fg4']
         self.rec.setIcon(icon('stop' if rec else 'circle-dot', ink, 16, fill=ink))
         restyle(self.rec, 'primary' if rec else 'rec')
         self.rec.setToolTip(('Stop the recording and save it' if rec else 'Start recording') + '  (Ctrl+R)')
