@@ -68,7 +68,7 @@ def draw_marks(p, box, marks, text):
 
 
 PAUSED_TEXT = 'Off while recording'
-TILE_BTN = (f"QPushButton#mt {{ background: rgba(0, 0, 0, 150); padding: 2px 6px; margin: 0; color: {PICTURE['muted']}; }}"
+TILE_BTN = (f"QPushButton#mt {{ background: {PICTURE['chip']}; padding: 2px 6px; margin: 0; color: {PICTURE['muted']}; }}"
             f"QPushButton#mt:hover {{ color: {PICTURE['ink']}; }}")
 
 
@@ -227,7 +227,7 @@ class CameraStrip(QWidget):
             b.setEnabled(cal)
             b.setToolTip('Overlay the lidar points on the image, coloured by range' if cal
                          else 'Calibrate this camera to the lidar first (Calibrate step)')
-            b.setStyleSheet(f"QPushButton#mt {{ background: rgba(0, 0, 0, 150); padding: 2px 6px; margin: 0; "
+            b.setStyleSheet(f"QPushButton#mt {{ background: {PICTURE['chip']}; padding: 2px 6px; margin: 0; "
                             f"color: {PICTURE['muted']}; }}QPushButton#mt:checked {{ color: {PICTURE['ink']}; }} "
                             f"QPushButton#mt:disabled {{ color: {PICTURE['faint']}; }}")
             b.toggled.connect(self.projectionChanged)

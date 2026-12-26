@@ -442,7 +442,7 @@ class PointViewport(QOpenGLWidget):
             p.setPen(QColor(T[col]))
             p.drawText(QRectF(0, Hh - 24, W - 20, 14), Qt.AlignRight, cap)
         if self.counts:
-            text = f'{len(self.data):,} PTS' + ''.join(
+            text = f'{len(self.data):,} points' + ''.join(
                 f',   {SHORT.get(name, name.upper())} {len(xyz):,}' for name, xyz, _, _ in self.layers)
             p.setFont(mono(8))
             fm = QFontMetrics(mono(8))

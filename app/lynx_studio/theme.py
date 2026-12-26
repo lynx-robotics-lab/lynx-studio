@@ -34,7 +34,7 @@ SWATCHES = {'Black': [('Cream', '#f6e7b8'), ('Teal', '#3fb5a3'), ('White', '#ece
 
 # Studio only. What is drawn over a camera picture is the same in both themes, as the picture behind it is; so are the
 # x, y, z axes of the orientation markers.
-PICTURE = dict(ink='#ffffff', muted='#c2c2c2', faint='#898989', shade=(0, 0, 0))
+PICTURE = dict(ink='#ffffff', muted='#c2c2c2', faint='#898989', shade=(0, 0, 0), chip='rgba(0, 0, 0, 150)')
 AXIS_XYZ = ('#ff5a4f', '#5ad17a', '#5a9bff')
 
 T = dict(MODES['Black'])

@@ -78,6 +78,7 @@ def dashes(source, keys=()):
     return [(n.lineno, n.value) for n in strings(ast.parse(source)) if n.value not in keys and DASH.search(n.value)]
 
 
+CSS_COLOUR = re.compile(r'\brgba?\(\s*\d')  # spelled out; one put together from theme values has no digit there
 NAMED = set(QColor.colorNames())
 QT_COLOURS = {'white', 'black', 'red', 'darkRed', 'green', 'darkGreen', 'blue', 'darkBlue', 'cyan', 'darkCyan', 'magenta',
               'darkMagenta', 'yellow', 'darkYellow', 'gray', 'darkGray', 'lightGray'}
@@ -86,9 +87,12 @@ QT_COLOURS = {'white', 'black', 'red', 'darkRed', 'green', 'darkGreen', 'blue', 
 def fixed_colours(source):
     """(line, what) of every colour a source spells out: hex, QColor(r, g, b), a colour's name, Qt.red."""
     tree = ast.parse(source)
-    out = [(n.lineno, m) for n in strings(tree) for m in HEX.findall(n.value)]
+    out = [(n.lineno, m) for n in strings(tree) for m in HEX.findall(n.value) + CSS_COLOUR.findall(n.value)]
     for n in ast.walk(tree):
-        if isinstance(n, ast.Call) and getattr(n.func, 'id', getattr(n.func, 'attr', '')) == 'QColor' and n.args:
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and ast.unparse(n.func.value) == 'QColor'
+                and n.func.attr.startswith('from') and any(isinstance(a, ast.Constant) for a in n.args)):
+            out.append((n.lineno, ast.unparse(n)))  # fromRgb, fromString, fromHsv, ...
+        elif isinstance(n, ast.Call) and getattr(n.func, 'id', getattr(n.func, 'attr', '')) == 'QColor' and n.args:
             a = n.args[0]
             if isinstance(a, ast.Constant) and (isinstance(a.value, int) or str(a.value).lower() in NAMED - {'transparent'}):
                 out.append((n.lineno, ast.unparse(n)))
@@ -101,12 +105,23 @@ def number(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) else None
 
 
+TEXT_SIZE = re.compile(r'(?:font-size|font):[^;{}\'"]*?(?<![\d.])([\d.]+)(px|pt)')
+CORNER = re.compile(r'border(?:-[a-z]+)*-radius:([^;{}\'"]*)')
+
+
+def css_shapes(css):
+    """(text sizes as (n, unit), corner radii) spelled out in a stylesheet."""
+    return ([(float(n), unit) for n, unit in TEXT_SIZE.findall(css)],
+            [float(n) for value in CORNER.findall(css) for n in re.findall(r'([\d.]+)p[xt]', value)])
+
+
 def shapes(source):
     """What `source` spells out of type and shape: (pixel sizes, corner radii, point sizes), each [(line, n)]."""
     tree, pixels, radii, points = ast.parse(source), [], [], []
     for n in strings(tree):
-        pixels += [(n.lineno, int(x)) for x in re.findall(r'(?:font-size|font):[^;{}\'"]*?(\d+)px', n.value)]
-        radii += [(n.lineno, int(x)) for x in re.findall(r'border-radius:\s*(\d+)px', n.value)]
+        sizes, corners = css_shapes(n.value)
+        pixels += [(n.lineno, x if unit == 'px' else f'{x:g}pt') for x, unit in sizes]  # a size in pt is never one of them
+        radii += [(n.lineno, x) for x in corners]
     for n in ast.walk(tree):
         if not isinstance(n, ast.Call):
             continue
@@ -128,8 +143,17 @@ def test_the_rules_catch_what_they_say_they_do():
     assert len(dashes("a = 'x \\u2014 y'\nb = 'x - y'\nc = 'x \\u00b7 y'\nd = 'sign-in -1'\n")) == 3
     found = fixed_colours("QColor(1, 2, 3)\nQColor('red')\nQt.white\nQColor(T['fg'])\nQColor(*rgb)\ns = 'color: #fff'\n")
     assert sorted(line for line, _ in found) == [1, 2, 3, 6]
+    found = fixed_colours("a = 'x: rgb(1, 2, 3)'\nb = 'x: rgba(0, 0, 0, 150)'\nQColor.fromRgb(1, 2, 3)\n"
+                          "QColor.fromString('red')\nQColor.fromRgb(*rgb)\nc = f'rgba({shade},215)'\n")
+    assert sorted(line for line, _ in found) == [1, 2, 3, 4]
     pixels, radii, points = shapes("s = 'font-size: 19px; border-radius: 7px'\nQFont(SANS, 11)\np.drawRoundedRect(r, 7, 7)\n")
     assert [n for _, n in pixels] == [19] and [n for _, n in radii] == [7, 7] and [n for _, n in points] == [11]
+    pixels, radii, _ = shapes("s = 'font-size: 11pt; border-radius: 8px 7px 0 0; border-top-left-radius: 18px'\n")
+    assert [n for _, n in pixels] == ['11pt'] and [n for _, n in radii] == [8, 7, 18]
+    assert not one_too_many(['Start sensors', 'Record'], True)
+    for texts, stopped in ((['Start sensors', 'Record'], False), (['Export', 'Record'], True),
+                           (['Start sensors', 'Continue to Sync'], True), (['Start sensors', 'Record', 'Done'], True)):
+        assert one_too_many(texts, stopped), texts
 
 
 def test_no_colours_outside_the_theme_tables():
@@ -144,15 +168,15 @@ def test_only_the_sizes_and_corners_in_use():
         if p.name == 'brand.py' or p == PRINTED:  # the splash, and the printed board
             continue
         pixels, radii, pts = shapes(p.read_text())
-        bad += [f'{name_of(p)}:{line}: {n} px text' for line, n in pixels if n not in PIXELS]
-        bad += [f'{name_of(p)}:{line}: {n} px corner' for line, n in radii if n not in RADII]
+        bad += [f'{name_of(p)}:{line}: {n} text' for line, n in pixels if n not in PIXELS]
+        bad += [f'{name_of(p)}:{line}: {n:g} px corner' for line, n in radii if n not in RADII]
         if pts:
             points[name_of(p)] = sorted(n for _, n in pts)
     assert not bad, 'Use a size or corner of docs/ui-guide.md, "Type and shape":\n' + '\n'.join(bad)
     assert points == POINTS, f'Painted text in point sizes changed; use a theme role for new text: {points}'
-    css = theme.qss(theme.MODES['Black'])
-    assert {int(x) for x in re.findall(r'font-size: (\d+)px', css)} <= PIXELS
-    assert {int(x) for x in re.findall(r'border-radius: (\d+)px', css)} <= RADII
+    sizes, corners = css_shapes(theme.qss(theme.MODES['Black']))
+    assert sizes and {n for n, _ in sizes} <= PIXELS and {unit for _, unit in sizes} == {'px'}
+    assert corners and set(corners) <= RADII
 
 
 @pytest.mark.parametrize('mode', list(theme.MODES))
@@ -206,8 +230,8 @@ def test_the_guide_s_colour_table_is_the_theme():
 CAMERA = {'serial': 32957407, 'resolution': 'HD2K', 'fps': 15, 'enabled': True}
 
 
-@pytest.fixture
-def screens(qapp, xdg, mini_session, monkeypatch):
+@pytest.fixture(params=list(theme.MODES))
+def screens(qapp, xdg, mini_session, monkeypatch, request):
     """(window, states): `states()` walks the five steps and their states, yielding (name, widgets to check) with each
     one on show."""
     s = Settings()
@@ -215,6 +239,7 @@ def screens(qapp, xdg, mini_session, monkeypatch):
     s.cameras = [CAMERA]
     s.streams = ['hesai', 'livox_points', 'livox_imu']
     w = MainWindow(s)
+    w.build(request.param)
     w.resize(1600, 1000)
     w.show()
 
@@ -256,10 +281,16 @@ def screens(qapp, xdg, mini_session, monkeypatch):
         yield 'review, a recording open', [w]
         calib = w.stack.widget(2)
         w.go(2)
-        for name, fit, was in (('better', .9, .5), ('worse', .5, .9), ('first', .9, None)):
-            result(calib, fit, was)
+        for name, fit, was, agree in (('better', .9, .5, 5), ('worse', .5, .9, 5), ('first', .9, None, 5),
+                                      ('attempts disagree', .9, .5, 2)):
+            result(calib, fit, was, agree=agree)
             pump()
             yield f'calibrate, {name}', [w]
+        calib.st.unlisted = 'the disk is full'  # accepted and in use, but its history entry could not be written
+        calib.refresh()
+        pump()
+        yield 'calibrate, in use but not in the history', [w]
+        calib.st.unlisted = None
         for mode in (1, 2):
             calib.set_mode(mode)
             pump()
@@ -353,20 +384,26 @@ def test_no_all_caps_words_dashes_or_dots_on_screen(screens):
         f'the screens are not all there to be checked: {len(seen)}'
 
 
+def one_too_many(filled, sensors_stopped_on_record):
+    """Whether these filled buttons are more than a screen may show at once. The one pair allowed: Record's "Start
+    sensors" beside its red "Record", while the sensors are stopped."""
+    return len(filled) > 1 and not (sensors_stopped_on_record and sorted(filled) == ['Record', 'Start sensors'])
+
+
 def test_at_most_one_filled_main_button_on_a_screen(screens):
-    """Review's Play is the transport's own filled button, beside the bar's (as approved); Record is red, not filled
-    like a main button, so it may stand beside Start sensors while the sensors are stopped."""
+    """Primary and red count together. Review's Play is the transport's own filled button, beside the bar's (as
+    approved)."""
     w, states = screens
     bad, mains, count = [], set(), 0
     for state, roots in states():
         play = w.stack.widget(1).transport.play
-        shown = [b for b in found_in(roots, QPushButton) if b.isVisible() and b is not play]
-        for kind in ('primary', 'rec'):
-            these = [b.text().strip() for b in shown if b.objectName() == kind]
-            mains.update(these)
-            if len(these) > 1:
-                bad.append(f'{state}: {these}')
+        filled = [b.text().strip() for b in found_in(roots, QPushButton)
+                  if b.isVisible() and b is not play and b.objectName() in ('primary', 'rec')]
+        mains.update(filled)
+        stopped = w.stack.currentIndex() == 0 and w.rigd.view()['state'] not in ('running', 'starting', 'stopping')
+        if one_too_many(filled, stopped):
+            bad.append(f'{state}: {filled}')
         count += 1
     assert not bad, 'One main action: make the others outlined, quiet or a menu item:\n' + '\n'.join(bad)
-    assert count >= 20 and {'Start sensors', 'Record', 'Use the new one', 'Continue to Sync', 'Record another'} <= mains, \
+    assert count >= 22 and {'Start sensors', 'Record', 'Use the new one', 'Continue to Sync', 'Record another'} <= mains, \
         (count, mains)
