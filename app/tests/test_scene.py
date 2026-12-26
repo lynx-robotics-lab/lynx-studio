@@ -222,7 +222,7 @@ def test_scene_page_says_the_step_it_is_at(qapp, xdg, monkeypatch):
 
     s = Settings()
     s.cameras = [{'serial': 32957407, 'resolution': 'HD720', 'fps': 15, 'enabled': True}]
-    status = {}
+    status = {'depth': 'off'}
     monkeypatch.setattr(P, 'zed_status', lambda serial: status)
     monkeypatch.setattr(F, 'full_res', lambda serial, on: None)
     monkeypatch.setattr(P.shm, 'latest', lambda serial: None)
@@ -248,7 +248,8 @@ def test_scene_page_says_the_step_it_is_at(qapp, xdg, monkeypatch):
                       'rival': 0.3, 'offset_cm': 0.0, 'gravity_deg': None, 'livox_x_deg': 10.0, 'hesai_0_deg': None,
                       'boards': [None]}
     page.refresh()
-    assert page.head.title_l.text() == 'Check this one carefully' and page.head.state == 'warn' and main() == ['Use it']
+    assert page.head.title_l.text() == 'Check this one carefully' and page.head.state == 'warn'
+    assert main() == ['Discard it'] and page.accept_b.isEnabled()
     assert page.fit['match'].value_l.text() == '90%' and page.fit['agree'].state == 'warn'
     assert 'Livox to camera' in page.res_l.text() and page.accept_b.isEnabled()
 
@@ -259,4 +260,90 @@ def test_scene_page_says_the_step_it_is_at(qapp, xdg, monkeypatch):
     assert page.st.result and page.accept_b.isEnabled() and 'disk full' in page.bar.sub.full
     page.reject_b.click()
     assert page.st.result is None and not (xdg / 'lynx-studio' / 'calibration.json').exists()
+    win.close()
+
+
+# ---------------------------------------------------------------- fix round 1
+def scene_screen(qapp, monkeypatch, status):
+    from lynx_studio.calib import camlidar_flow as F, scene_page as P
+    from lynx_studio.main_window import MainWindow
+    from lynx_studio.settings import Settings
+
+    s = Settings()
+    s.cameras = [{'serial': 32957407, 'resolution': 'HD720', 'fps': 15, 'enabled': True}]
+    monkeypatch.setattr(P, 'zed_status', lambda serial: status)
+    monkeypatch.setattr(F, 'full_res', lambda serial, on: None)
+    monkeypatch.setattr(P.shm, 'latest', lambda serial: None)
+    win = MainWindow(s)
+    win.go(2)
+    scr = win.stack.widget(2)
+    scr.set_mode(2)
+    return win, scr.scene_page
+
+
+VIEW = {'depth': np.ones((4, 4), np.float32), 'lidar': np.zeros((10, 3)), 'board': None, 'img': None, 'K': K, 'spec': None}
+GOOD = {'T': np.eye(4), 'per_view': [1], 'good': 900, 'seen': 1000, 'rms_mm': 12.0, 'agree': 8, 'starts': 8, 'rival': 0.1,
+        'offset_cm': 0.0, 'gravity_deg': None, 'livox_x_deg': 10.0, 'hesai_0_deg': None, 'boards': [None]}
+
+
+def shown(page):
+    return [b for b in (page.way.button, page.cancel_b, page.capture_b, page.solve_b, page.reject_b, page.accept_b)
+            if not b.isHidden()]
+
+
+def test_a_solve_that_is_cancelled_or_fails_keeps_the_earlier_result(qapp, xdg, monkeypatch):
+    from lynx_studio.calib import scene_page as P
+
+    events = []
+
+    class Job:
+        def __init__(self, *a, **k):
+            self.finished = False
+
+        def poll(self):
+            self.finished = bool(events)
+            return [events.pop()] if events else []
+
+        def cancel(self):
+            self.finished = True
+    monkeypatch.setattr(P.engine, 'Job', Job)
+    win, page = scene_screen(qapp, monkeypatch, {'depth': 'on', 'depth_mode': 'NEURAL_PLUS'})
+    page.st.views, page.st.result = [VIEW], dict(GOOD)
+    page.refresh()
+    assert [b.text() for b in shown(page)] == ['Solve again', 'Discard it', 'Use it']
+    assert page.more_b.text() == 'Capture view' and not page.more_b.isHidden()
+    page.solve_b.click()
+    assert page.st.result is None and page.accept_b.isHidden()  # unusable while it is being solved again
+    page.cancel_b.click()
+    assert page.st.result and page.accept_b.isEnabled() and 'earlier result' in page.status.text()
+    page.solve_b.click()
+    events.append(('error', 'too few points'))
+    page.poll()
+    assert page.st.result and page.accept_b.isEnabled() and 'too few points' in page.status.text()
+    page.solve_b.click()
+    events.append(('done', dict(GOOD, good=500)))
+    page.poll()
+    assert page.st.result['good'] == 500
+    win.close()
+
+
+def test_views_with_depth_now_off_can_still_be_solved(qapp, xdg, monkeypatch):
+    win, page = scene_screen(qapp, monkeypatch, {'depth': 'off'})
+    page.st.views = [VIEW]
+    page.refresh()
+    assert page.head.title_l.text() == 'Ready to solve' and 'Depth is off' in page.head.sub_l.text()
+    assert [b.text() for b in shown(page) if b.objectName() == 'primary'] == ['Solve'] and not page.capture_b.isEnabled()
+    win.close()
+
+
+def test_no_camera_status_is_not_called_depth_off(qapp, xdg, monkeypatch):
+    status = {}
+    win, page = scene_screen(qapp, monkeypatch, status)
+    assert page.head.title_l.text() == "The camera isn't running" and page.way.button.text() == 'Go to Record'
+    assert not page.capture_b.isEnabled() and page.rows['depth'].value_l.text() == 'Unknown'
+    page.capture()
+    assert "isn't running" in page.status.text()
+    status.update(depth='off')
+    page.poll()
+    assert page.head.title_l.text() == 'Depth is off'
     win.close()

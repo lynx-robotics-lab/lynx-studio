@@ -57,6 +57,7 @@ class SceneState:
         self.acc, self.liv, self.hes = CF.Accumulator(LIDAR_S), None, None
         self.overlay, self.msg, self.progress = True, ('', None), None
         self.how_open = self.numbers_open = False
+        self.aside = None  # the result a running solve is to replace: not usable meanwhile, back if it fails
 
 
 def weak(r):
@@ -131,8 +132,9 @@ class ScenePage(QWidget):
         self.views_l = tabular(L('', 'note', wrap=True))
         self.views_l.setTextFormat(Qt.PlainText)
         self.clear_b = btn('Clear views', 'quiet', 'trash')
+        self.more_b = btn('Capture view', tip='Add another view')  # the bar's, once a result has the bar
         views = QWidget()
-        views.setLayout(V(L('Views', 'h'), self.views_l, H(self.clear_b, None), spacing=6, margins=(0, 0, 0, 0)))
+        views.setLayout(V(L('Views', 'h'), self.views_l, H(self.more_b, self.clear_b, None), spacing=6, margins=(0, 0, 0, 0)))
         self.ov_c = QCheckBox('Lidar overlay on the image')
         self.ov_c.setChecked(st.overlay)
         self.ov_c.toggled.connect(lambda v: setattr(st, 'overlay', v))
@@ -163,7 +165,8 @@ class ScenePage(QWidget):
         self.accept_b = btn('Use it', 'primary', 'check', large=True, tip='Save this camera alignment to calibration.json')
         bar.add(self.way.button, self.cancel_b, self.capture_b, self.solve_b, self.reject_b, self.accept_b)
         self.cancel_b.clicked.connect(self.cancel)
-        self.capture_b.clicked.connect(self.capture)
+        for b in (self.capture_b, self.more_b):
+            b.clicked.connect(self.capture)
         self.solve_b.clicked.connect(self.solve)
         self.accept_b.clicked.connect(self.accept)
         self.reject_b.clicked.connect(self.reject)
@@ -190,6 +193,7 @@ class ScenePage(QWidget):
             if self.st.job is not None:
                 self.st.job.cancel()
             self.st.serial, self.st.views, self.st.result, self.st.snap, self.st.job = serial, [], None, None, None
+            self.st.aside = None
             self.read_depth()
             self.refresh()
 
@@ -230,6 +234,9 @@ class ScenePage(QWidget):
         if self.st.serial is None:
             return False
         stat = zed_status(self.st.serial)
+        if not stat:  # no status at all: the camera's process isn't there to say anything about depth
+            changed, self.depth = self.depth is not None, None
+            return changed
         on = stat.get('depth') == 'on'
         warn = [] if not on else (['mode is not NEURAL PLUS'] if stat.get('depth_mode') != 'NEURAL_PLUS' else []) + (
             ['fill is on (filled depth is made up): turn it off']
@@ -242,7 +249,7 @@ class ScenePage(QWidget):
         """The depth and lidar rows: what a capture would get now."""
         row = self.rows['depth']
         if self.depth is None:
-            row.set('off', 'Unknown', '')
+            row.set('off', 'Unknown', "The camera isn't running")
         else:
             on, mode, warn = self.depth
             row.set('warn' if warn or not on else 'ok', 'On' if on else 'Off',
@@ -284,7 +291,10 @@ class ScenePage(QWidget):
     # ---------------------------------------------------------------- capture
     def capture(self):
         st = self.st
-        if zed_status(st.serial).get('depth') != 'on':
+        stat = zed_status(st.serial)
+        if not stat:
+            return self.say("The camera isn't running: start the preview on the Record screen first.", 'warn')
+        if stat.get('depth') != 'on':
             return self.say('Depth is off for this camera: turn it on for it on the Record screen first.', 'warn')
         lid = self.lidar()
         if len(lid) < MIN_LIDAR:
@@ -335,7 +345,7 @@ class ScenePage(QWidget):
         self.refresh()
 
     def clear(self):
-        self.st.views, self.st.result = [], None
+        self.st.views, self.st.result, self.st.aside = [], None, None
         self.say('Views cleared.')
         self.refresh()
 
@@ -344,7 +354,7 @@ class ScenePage(QWidget):
         st = self.st
         views = [{k: v for k, v in x.items() if k != 'img'} for x in st.views]  # the solver needs no image
         st.job = engine.Job(fn=scene.solve, args=(views, CF.saved_T(st.serial), self.T_lh()))
-        st.progress, st.result = (0.0, 'Starting'), None
+        st.progress, st.aside, st.result = (0.0, 'Starting'), st.result, None
         self.say('Starting…')
         self.refresh()
 
@@ -352,8 +362,14 @@ class ScenePage(QWidget):
         if self.st.job is not None:
             self.st.job.cancel()
             self.st.job = None
-            self.say('Cancelled')
+            self.say('Cancelled' + ('. The earlier result is still here.' if self.restore() else ''))
             self.refresh()
+
+    def restore(self):
+        """Bring back the result a solve that gave none was to replace; True if there was one."""
+        st = self.st
+        st.result, st.aside = st.result or st.aside, None
+        return st.result is not None
 
     def poll_job(self):
         st = self.st
@@ -363,14 +379,15 @@ class ScenePage(QWidget):
                 self.say(f'{ev[2]}, {ev[1] * 100:.0f}%')
                 self.progress_bar.setValue(int(ev[1] * 100))
             elif ev[0] == 'done':
-                st.result = ev[1]
+                st.result, st.aside = ev[1], None
                 r = st.result
                 unsure = weak(r)
                 self.say('Solved, but the scene only just pins the pose down: check the overlay sits on the edges, or add '
                          'a view with the scene changed.' if unsure else
                          'Solved. Check the overlay and the numbers, then use it.', 'warn' if unsure else 'ok')
             else:
-                self.say(f'Solve failed: {ev[1]}', 'warn')
+                kept = '. The earlier result is still here.' if self.restore() else ''
+                self.say(f'Solve failed: {ev[1]}{kept}', 'warn')
         if st.job.finished:
             st.job = None
             self.refresh()
@@ -387,7 +404,7 @@ class ScenePage(QWidget):
             self.say(plain_error(r), 'warn')
         elif serial == self.st.serial:
             self.st.views.append(r)
-            self.st.result = None  # it was solved without this view
+            self.st.result = self.st.aside = None  # it was solved without this view
             save_view(serial, r)
             b = r['board']
             self.say(f"View {len(self.st.views)} captured" + (' (board seen).' if b is not None else '.'), 'ok')
@@ -431,8 +448,9 @@ class ScenePage(QWidget):
             f"{i + 1}.  {np.isfinite(v['depth']).mean() * 100:.0f}% depth, {len(v['lidar']):,} lidar points"
             + (', board seen' if v['board'] is not None else '') for i, v in enumerate(st.views)) or 'No views yet')
         self.cam.setEnabled(not busy)  # a running capture or solve belongs to this camera
-        off = self.depth is not None and not self.depth[0]
-        self.capture_b.setEnabled(st.serial is not None and not busy and not off)
+        off = self.depth is None or not self.depth[0]  # no capture: depth is off, or no camera to say
+        for b in (self.capture_b, self.more_b):
+            b.setEnabled(st.serial is not None and not busy and not off)
         self.clear_b.setEnabled(bool(st.views) and not busy)
         self.solve_b.setEnabled(bool(st.views) and not busy)
         self.accept_b.setEnabled(st.result is not None and not busy)
@@ -482,24 +500,34 @@ class ScenePage(QWidget):
             bar = 'Use this camera alignment?', 'Nothing changes until you accept.'
             if st.msg[1] == 'warn' and st.msg[0].startswith('Could not save'):
                 bar = bar[0], st.msg[0]
+        elif n:
+            head = 'none', 'Ready to solve', ('Depth is off, so no more views can be captured. Solve with what you have.'
+                                              if off else 'One view works. A second, with the scene changed, is stronger.'
+                                              if n < 2 else f'{n} views.')
+            bar = 'Solve the alignment?', 'Nothing is saved until you use the result.'
+            way = ('Go to Record', 0) if off else None
+        elif off and self.depth is None:
+            head = 'warn', "The camera isn't running", 'Start the preview on the Record screen with this camera.'
+            bar, way = ('Start the camera first', 'On the Record screen.'), ('Go to Record', 0)
         elif off:
             head = 'warn', 'Depth is off', 'Turn depth on for this camera on the Record screen.'
             bar, way = ('Turn depth on first', 'On the Record screen, for this camera.'), ('Go to Record', 0)
-        elif n:
-            head = 'none', 'Ready to solve', 'One view works. A second, with the scene changed, is stronger.' if n < 2 else f'{n} views.'
-            bar = 'Solve the alignment?', 'Nothing is saved until you use the result.'
         else:
             head = 'none', 'Capture a view', 'Point the camera at upright things 1 to 3.5 m away.'
             bar = 'Capture a view', 'Keep the rig and the scene still.'
         self.head.set(*head)
         self.bar.set_text(*bar)
         self.way.lead(*(way or (None,)))
-        set_role(self.capture_b, 'primary' if not n else 'quiet' if r is not None else 'outline')
-        set_role(self.solve_b, 'primary' if n and r is None and not off else 'quiet')
+        set_role(self.capture_b, 'primary' if not n else 'outline')
+        set_role(self.solve_b, 'primary' if n and r is None else 'quiet')
+        unsure = r is not None and weak(r)  # the filled button is the safer choice
+        set_role(self.reject_b, 'primary' if unsure else 'outline')
+        set_role(self.accept_b, 'outline' if unsure else 'primary', 'check')
         self.solve_b.setText('Solve again' if r is not None else 'Solve')
         self.solve_b.setVisible(bool(n) and st.job is None)
         self.cancel_b.setVisible(st.job is not None)
-        self.capture_b.setVisible(st.job is None)
+        self.capture_b.setVisible(st.job is None and r is None)
+        self.more_b.setVisible(r is not None)
         for b in (self.reject_b, self.accept_b):
             b.setVisible(r is not None)
 
