@@ -6,14 +6,17 @@
 
 Nothing here talks to a sensor or to this computer's network: Connect, Sync and Record show simulated sensors (rigd
 replaying a generated test capture, "synced" set by this script), in a throwaway settings folder. RECORDING, a session
-folder, is only read; Review and Calibrate show it. The Calibrate result is made up for the picture (the recording's own
-calibration against a shifted copy of it, matched on its points): it is not a solver run.
+folder, is only read; Review and Calibrate show it. Opening a recording rebuilds missing or stale <stream>.idx files
+beside the streams, so it is opened in a temporary folder with a link to each of its files, never in place. The Calibrate
+result is made up for the picture (the recording's own calibration against a shifted copy of it, matched on its points):
+it is not a solver run. A recording without a calibration.json has none to show.
 Pictures are OUT_DIR/<prefix><n>_<step>_<dark|light>_<width>.png."""
 import argparse
 import json
 import os
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -96,6 +99,29 @@ def simulate_sync(win):
     win.rigd.view = view
 
 
+def mirror(recording, into):
+    """`into`, a folder of its own with a link to each file of `recording`. What opening a recording writes (rebuilt
+    .idx files: a new file renamed over the old name) lands here, over a link, and the source stays as it was."""
+    for folder, _, files in os.walk(recording, followlinks=True):
+        to = into / Path(folder).relative_to(recording)
+        to.mkdir(parents=True)
+        for name in files:
+            (to / name).symlink_to(Path(folder) / name)
+
+
+def tie_rigd():
+    """rigd runs in a session of its own and replays in a loop, so make it end with this script however that ends (a
+    kill or a crash too): it is started through a launcher that asks the kernel to signal it when its parent dies."""
+    rigd = os.environ.get('LYNX_RIGD') or str(ROOT / 'core/target/release/rigd')
+    launcher = TMP / 'rigd'
+    launcher.write_text(f'#!{sys.executable}\n'
+                        'import ctypes, os, sys\n'
+                        'ctypes.CDLL(None).prctl(1, 15)  # PR_SET_PDEATHSIG, SIGTERM\n'
+                        f'os.execv({rigd!r}, [{rigd!r}, *sys.argv[1:]])\n')
+    launcher.chmod(0o700)
+    os.environ['LYNX_RIGD'] = str(launcher)
+
+
 def open_recording(app, win, path):
     player = win.replay_player
     player.open(str(path))
@@ -108,8 +134,12 @@ def open_recording(app, win, path):
 def show_result(app, win):
     """A result on Calibrate: the recording's calibration as the new one, and 4 degrees off it as the one in use."""
     calib = win.stack.widget(2)
-    cal = calibration.valid(json.loads((calib.ix.path / 'calibration.json').read_text()))
+    try:
+        cal = calibration.valid(json.loads((calib.ix.path / 'calibration.json').read_text()))
+    except (OSError, ValueError):
+        cal = None
     if cal is None:
+        print('The recording has no usable calibration.json: Calibrate is shown without a result.', flush=True)
         return
     hes, liv = calib_screen.read_segment(calib.ix, calib.st.seg)
     tree = calib_screen.cKDTree(hes)
@@ -136,23 +166,26 @@ def main():
     if not (recording / 'session.json').is_file():
         a.error(f'{recording} is not a recording: it has no session.json')
     args.out.mkdir(parents=True, exist_ok=True)
-    offline()
-    os.environ['LYNX_RIGD_EXTRA_ARGS'] = shlex.join(replay_args())
-    app = QApplication([])
-    app.setOrganizationName(ORG)
-    app.setApplicationName(APP)
-    fonts.load()
-    (TMP / 'recordings').mkdir()
-    (TMP / 'recordings' / recording.name).symlink_to(recording)  # a list of this one recording only
-    settings = Settings()
-    settings.recordings_root = str(TMP / 'recordings')
-    settings.streams = ['hesai', 'livox_points', 'livox_imu']
-    win = MainWindow(settings)
-    simulate_sync(win)
-    win.resize(width, height)
-    win.show()
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # a kill ends like Ctrl+C: the finally below runs
+    win = None
     try:
-        open_recording(app, win, TMP / 'recordings' / recording.name)
+        offline()
+        tie_rigd()
+        os.environ['LYNX_RIGD_EXTRA_ARGS'] = shlex.join(replay_args())
+        app = QApplication([])
+        app.setOrganizationName(ORG)
+        app.setApplicationName(APP)
+        fonts.load()
+        copy = TMP / 'recordings' / recording.name  # a list of this one recording only
+        mirror(recording, copy)
+        settings = Settings()
+        settings.recordings_root = str(copy.parent)
+        settings.streams = ['hesai', 'livox_points', 'livox_imu']
+        win = MainWindow(settings)
+        simulate_sync(win)
+        win.resize(width, height)
+        win.show()
+        open_recording(app, win, copy)
         win.rigd.start('preview')
         if not pump(app, lambda: win.rigd.view()['state'] == 'running', 30):
             sys.exit(f"rigd did not start: {win.rigd.view()['message']}")
@@ -172,8 +205,9 @@ def main():
                 grab(win).save(str(file))
                 print(file, flush=True)
     finally:
-        win.rigd.stop_sync(10)
-        win.close()
+        if win:
+            win.rigd.stop_sync(10)
+            win.close()
         shutil.rmtree(TMP, ignore_errors=True)
 
 
