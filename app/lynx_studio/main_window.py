@@ -176,7 +176,7 @@ class MainWindow(QMainWindow):
                                                  progress.sbg_seen(self, v))),
                                  (3, progress.sync(v, hist.res, time.monotonic() - hist.res_at, settings.streams,
                                                    self.ptp_down())),
-                                 (2, progress.calibrate(self.tap.extrinsic, time.time(), run is not None and run.cand is not None)),
+                                 (2, progress.calibrate(self.tap.extrinsic, time.time(), run is not None and run.cand is not None and not run.unlisted)),
                                  (0, progress.record(v, settings.streams, self.ptp_down())),
                                  (1, progress.review(self.library, self.replay_player))):
             self.steps.set_step(i, state, line)

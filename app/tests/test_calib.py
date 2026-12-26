@@ -6,6 +6,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 import rigpy
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 
 from lynx_studio.calib import engine, screen as S
@@ -300,7 +303,9 @@ def test_the_headline_cut_offs():
     assert S.SAME_BAND == 0.02
     assert S.verdict(None, 0.05) == 'first'
     assert S.verdict(0.16, 0.61) == 'better' and S.verdict(0.59, 0.61) == 'better'
-    assert S.verdict(0.60, 0.619) == 'same' and S.verdict(0.60, 0.581) == 'same' and S.verdict(0.6, 0.6) == 'same'
+    assert S.verdict(0.60, 0.614) == 'same' and S.verdict(0.60, 0.586) == 'same' and S.verdict(0.6, 0.6) == 'same'
+    assert S.verdict(0.60, 0.619) == 'better' and S.verdict(0.60, 0.581) == 'worse'  # shown as 62% and 58%
+    assert S.verdict(0.596, 0.614) == 'same' and S.verdict(0.6, 0.619, 1) == 'same'  # 60 to 61; 60.0 to 61.9
     assert S.verdict(0.60, 0.58) == 'worse' and S.verdict(0.61, 0.16) == 'worse'
 
 
@@ -318,8 +323,10 @@ def test_the_result_is_told_as_the_numbers_say(qapp, xdg, was, fit, title, state
     assert scr.rows['gap'].value_l.text() == '0.0\u00a0cm' and scr.rows['gap'].state == 'info'  # no pass limit exists
     assert scr.rows['agree'].value_l.text() == '5 of 5' and scr.rows['agree'].state == 'ok'
     assert scr.accept_b.isEnabled() and scr.reject_b.isEnabled()  # wording, never a gate
-    assert scr.accept_b.text() == 'Use the new one' and scr.accept_b.objectName() == 'primary'
+    assert scr.accept_b.text() == 'Use the new one'
     assert scr.reject_b.text() == ('Discard it' if was is None else 'Keep the old one')
+    # the filled button is the old one when the new one is worse
+    assert filled(scr.accept_b, scr.reject_b) == ['Keep the old one' if state == 'warn' else 'Use the new one']
     assert scr.run_btn.text() == 'Run again' and scr.run_btn.objectName() == 'quiet'
     assert scr.actions.title.full == 'Use the new alignment?' and scr.actions.sub.full == 'Nothing changes until you accept.'
     assert saved_file(xdg) is None  # nothing saved without the click
@@ -443,4 +450,118 @@ def test_a_failed_save_keeps_the_result_and_says_so_in_the_bar(qapp, xdg, monkey
     scr.accept_b.click()
     assert scr.st.run is not None and scr.accept_b.isEnabled() and saved_file(xdg) is None
     assert 'disk full' in scr.actions.sub.full
+    win.close()
+
+
+# ---------------------------------------------------------------- fix round 1
+def filled(*buttons):
+    return [b.text() for b in buttons if b.objectName() == 'primary' and not b.isHidden()]
+
+
+@pytest.mark.parametrize('was, fit, agree, main', [
+    (0.16, 0.61, 5, 'Use the new one'), (0.60, 0.61, 5, 'Use the new one'), (None, 0.61, 5, 'Use the new one'),
+    (0.61, 0.16, 5, 'Keep the old one'), (0.16, 0.61, 2, 'Keep the old one'), (0.60, 0.60, 4, 'Keep the old one')])
+def test_the_filled_button_follows_the_result(qapp, xdg, was, fit, agree, main):
+    win, scr = build(qapp, xdg)
+    result(scr, fit, was, agree=agree)
+    assert filled(scr.run_btn, scr.reject_b, scr.accept_b) == [main]
+    assert scr.accept_b.isEnabled() and scr.reject_b.isEnabled()
+    for w in (win, scr.accept_b):
+        QTest.keyClick(w, Qt.Key_Return)
+    assert saved_file(xdg) is None
+    win.close()
+
+
+def test_reading_the_exact_figures_does_not_start_adjusting(qapp, xdg):
+    win, scr = build(qapp, xdg)
+    win.show()
+    result(scr, 0.61, 0.16)
+    scr.exact.button.click()
+    qapp.processEvents()
+    x = scr.spins['x']
+    assert not scr.tune_b.isChecked() and not x.isVisible() and qapp.focusWidget() is not x
+    scr.tune_b.click()
+    qapp.processEvents()
+    assert x.isVisible() and qapp.focusWidget() is x
+    scr.tune_b.setFocus()
+    ev = QWheelEvent(QPointF(5, 5), QPointF(x.mapToGlobal(QPoint(5, 5))), QPoint(), QPoint(0, 120), Qt.NoButton,
+                     Qt.NoModifier, Qt.NoScrollPhase, False)
+    qapp.sendEvent(x, ev)
+    assert x.value() == 0.0 and not scr.st.tuned
+    scr.tune_b.click()
+    assert not x.isVisible() and scr.exact.button.isChecked()  # the figures stay to be read
+    win.close()
+
+
+def test_a_save_that_reached_the_file_but_not_the_list_is_told_truly(qapp, xdg, monkeypatch):
+    from lynx_studio import calibration
+    win, scr = build(qapp, xdg)
+    result(scr, 0.61, 0.16)
+    real = calibration._write
+
+    def no_history(path, obj):
+        if path.parent.name == 'calibrations':
+            raise OSError('disk full')
+        real(path, obj)
+    monkeypatch.setattr(calibration, '_write', no_history)
+    scr.accept_b.click()
+    assert saved_file(xdg) and win.tap.extrinsic == calibration.load_latest()
+    assert scr.actions.title.full == 'In use now' and "couldn't be added to Earlier calibrations" in scr.actions.sub.full
+    assert 'disk full' in scr.status.text() and scr.reject_b.text() == 'Done' and scr.accept_b.text() == 'Try again'
+    assert scr.now.title.text() == 'Before' and win.calib_state.run is not None
+    monkeypatch.setattr(calibration, '_write', real)
+    scr.accept_b.click()
+    assert scr.st.run is None and len(calibration.history()) == 1 and scr.now.title.text() == 'Now'
+    win.close()
+
+
+def test_the_saved_source_is_the_run_s_not_the_moment_of_accepting(qapp, xdg, monkeypatch):
+    from lynx_studio import calibration
+    win, scr = build(qapp, xdg)
+
+    class Job:
+        def __init__(self, *a, **k):
+            self.finished = False
+
+        def poll(self):
+            self.finished = True
+            hes = np.random.default_rng(0).random((100, 3))
+            return [('done', {'hesai': hes, 'livox': hes, 'agree': 5, 'starts': 5, 'seconds': 1.0, 'from_init': 'yaw0',
+                              'current_fitness': None, **CAND})]
+
+        def cancel(self):
+            pass
+    monkeypatch.setattr(S.engine, 'Job', Job)
+    sensors(monkeypatch, win)
+    scr.set_source(S.LIVE)
+    scr.run_btn.click()
+    scr.st.collect = None
+    scr.start(np.zeros((3, 3)), np.zeros((3, 3)))
+    scr.poll()
+    scr.set_source(S.REPLAY)
+    scr.accept_b.click()
+    assert calibration.load_latest()['metrics']['source'] == 'live'
+    win.close()
+
+
+def test_a_theme_change_during_a_segment_read_keeps_the_run(qapp, xdg, mini_session, monkeypatch):
+    import threading
+    gate, real = threading.Event(), S.read_segment
+
+    def slow(ix, t0):
+        gate.wait(20)
+        return real(ix, t0)
+    monkeypatch.setattr(S, 'read_segment', slow)
+    started = []
+    monkeypatch.setattr(S.CalibScreen, 'start', lambda self, h, l: started.append(self))
+    win, scr = build(qapp, xdg)
+    win.replay_player.open(str(mini_session))
+    wait_until(lambda: scr.ix is not None)
+    scr.run_btn.click()
+    assert scr.st.reading
+    threading.Timer(0.5, gate.set).start()
+    win.build('White')
+    new = win.findChildren(S.CalibScreen)[-1]
+    wait_until(lambda: started)
+    assert started == [new] and not new.st.reading
     win.close()

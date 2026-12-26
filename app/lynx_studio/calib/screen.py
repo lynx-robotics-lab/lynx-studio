@@ -11,12 +11,13 @@ page is the widget left of the pane; its `pane` and `bar` are put in place here.
 """
 import functools
 import importlib.util
+import json
 import time
 from datetime import datetime
 
 import numpy as np
 from scipy.spatial import cKDTree
-from PySide6.QtCore import Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QThreadPool, QTimer
 from PySide6.QtWidgets import (QDoubleSpinBox, QGridLayout, QHBoxLayout, QProgressBar, QStackedWidget, QVBoxLayout,
                                QWidget)
 
@@ -55,12 +56,24 @@ HEADLINES = {'first': ('none', 'First alignment',
                        'Fewer points match than with the one in use. Keep the old one unless the views say otherwise.')}
 
 
-def verdict(was, fit):
-    """'first', 'better', 'same' or 'worse' for a match of `fit` against `was` (None: nothing was in use)."""
+def shown(f, decimals=0):
+    """The percentage a match of `f` reads as, so what is said about two of them agrees with what is read."""
+    return float(f'{f * 100:.{decimals}f}')
+
+
+def verdict(was, fit, decimals=0):
+    """'first', 'better', 'same' or 'worse' for a match of `fit` against `was` (None: nothing was in use), decided on the
+    figures as the rows show them."""
     if was is None:
         return 'first'
-    d = round(fit - was, 6)
-    return 'better' if d >= SAME_BAND else 'worse' if d <= -SAME_BAND else 'same'
+    d, band = round(shown(fit, decimals) - shown(was, decimals), 6), SAME_BAND * 100
+    return 'better' if d >= band else 'worse' if d <= -band else 'same'
+
+
+class Box(list):
+    """Where a worker leaves a segment it read (`submit` calls `emit`): it is in the screen's state, so whichever screen
+    is there then takes it."""
+    emit = list.append
 
 
 def pct(f, decimals=0):
@@ -80,7 +93,10 @@ class State:
     def __init__(self):
         self.source, self.seg = REPLAY, None
         self.job = self.collect = None
-        self.reading = False  # a segment is being read
+        self.reading, self.read = False, None  # a segment is being read, into this `Box`
+        self.source_of_run = None  # 'live' or 'replay <name>', as the run was started
+        self.unlisted = None  # why the result now in use is missing from the earlier calibrations
+        self.tuning = False  # "Adjust by hand" is on
         self.progress, self.msg = (0.0, ''), ('', None)  # (fraction, text); (text, colour token) when idle
         self.run = self.cand = self.cur = self.tree = None  # result dict, candidate extrinsic, extrinsic it was run against
         self.tuned, self.name = False, ''
@@ -117,14 +133,12 @@ def metrics(run, fit, rmse, source, tuned):
 
 
 class CalibScreen(QWidget):
-    _read = Signal(object)
-
     def __init__(self, win):
         super().__init__()
         self.win, self.tap, self.pool = win, win.tap, QThreadPool(self)
         self.pool.setMaxThreadCount(1)
         st = self.st = win.calib_state = getattr(win, 'calib_state', None) or State()
-        if st.reading:  # a segment read reports to the screen that asked: it does not survive a rebuild
+        if st.reading and st.read is None:  # nothing to come: say so rather than wait
             st.reading, st.msg = False, ('Reading the segment was stopped by the theme change. Start again.', None)
         self.player = getattr(win, 'replay_player', None)
         self.ix, self.gate, self._setting = None, None, False
@@ -152,7 +166,6 @@ class CalibScreen(QWidget):
         self.setLayout(V(body, self.bars, spacing=0, margins=(0, 0, 0, 0)))
         self.set_mode(mode)
 
-        self._read.connect(self.on_read)
         self.timeline.seekRequested.connect(self.pick)
         self.tap.frame.connect(self.on_frame)
         if self.player:
@@ -222,6 +235,8 @@ class CalibScreen(QWidget):
             sp.setSingleStep(step)
             sp.setSuffix(' m' if k == 1.0 else '°')
             sp.setAccessibleName(lab)
+            sp.setFocusPolicy(Qt.StrongFocus)  # not by the wheel: it scrolls the pane
+            sp.installEventFilter(self)
             sp.valueChanged.connect(lambda v, key=key, k=k: self.spin_changed(key, v / k))
             self.spins[key] = sp
             grid.addWidget(L(lab, 'meta'), (i % 3) * 2, i // 3)
@@ -245,7 +260,8 @@ class CalibScreen(QWidget):
         self.col = col
         self.exact.set_open(self.st.exact_open)
         self.earlier.set_open(self.st.history_open)
-        self.tune_b.setChecked(self.st.exact_open)
+        self.tune_b.setChecked(self.st.tuning)
+        self.spin_box.setVisible(self.st.tuning)
         self.tune_b.toggled.connect(self.adjust)
         self.exact.button.toggled.connect(self.exact_toggled)
         self.earlier.button.toggled.connect(lambda on: setattr(self.st, 'history_open', on))
@@ -274,14 +290,23 @@ class CalibScreen(QWidget):
         super().resizeEvent(e)
 
     def adjust(self, on):
-        """"Adjust by hand": the exact figures with their boxes, the first one ready for typing."""
-        self.exact.set_open(on)
+        """"Adjust by hand": the boxes under the exact figures, the first one ready for typing."""
+        self.st.tuning = on
+        self.spin_box.setVisible(on)
         if on:
+            self.exact.set_open(True)
             self.spins['x'].setFocus()
 
     def exact_toggled(self, on):
         self.st.exact_open = on
-        self.tune_b.setChecked(on)
+        if not on:
+            self.tune_b.setChecked(False)
+
+    def eventFilter(self, box, e):
+        if e.type() == QEvent.Wheel and not box.hasFocus():
+            e.ignore()  # on to the pane
+            return True
+        return False
 
     # ---------------------------------------------------------------- source
     def on_opened(self, ix):
@@ -345,29 +370,30 @@ class CalibScreen(QWidget):
             self.say(missing[0], 'warn')
             return self.refresh()
         st.cur = calibration.load_latest()
+        st.source_of_run = 'live' if st.source == LIVE else f'replay {st.name}'
+        if st.unlisted:  # it is in use: the new run is against it
+            st.run = st.cand = st.tree = st.unlisted = None
         st.progress = (0.0, '')
         if st.source == LIVE:
             st.collect = {'hes': [], 'liv': [], 't': time.monotonic()}
             self.say(f'Hesai 0 of {N_HESAI} frames, Livox 0 of {N_LIVOX}')
         else:
             self.say('Reading the segment…')
-            st.reading = True
-            submit(self.pool, self._read, 'seg', read_segment, self.ix, st.seg)
+            st.reading, st.read = True, Box()
+            submit(self.pool, st.read, 'seg', read_segment, self.ix, st.seg)
         self.refresh()
 
     def cancel(self):
         if self.st.job:
             self.st.job.cancel()
         self.st.job = self.st.collect = None
-        self.st.reading = False
+        self.st.reading, self.st.read = False, None
         self.say('Cancelled')
         self.refresh()
 
     def on_read(self, msg):
         _, res = msg
-        if not self.st.reading:  # cancelled while reading
-            return
-        self.st.reading = False
+        self.st.reading, self.st.read = False, None
         if isinstance(res, Exception):
             self.say(engine.plain_error(res), 'warn')
         else:
@@ -404,6 +430,9 @@ class CalibScreen(QWidget):
 
     def poll(self):
         st = self.st
+        # only the screen on show takes a read: one replaced by a theme change still ticks until it is deleted
+        if st.reading and st.read and self.win.stack.widget(2) is self:
+            self.on_read(st.read.pop())
         if st.collect is not None and time.monotonic() - st.collect['t'] > LIVE_TIMEOUT_S:
             st.collect = None
             self.say('No frames from the live view. Start the sensors on the Record screen.', 'warn')
@@ -420,6 +449,7 @@ class CalibScreen(QWidget):
             elif ev[0] == 'done':
                 st.job = None
                 st.run, st.cand, st.tuned = ev[1], {k: ev[1][k] for k in engine.KEYS}, False
+                st.run['source'], st.unlisted = st.source_of_run, None
                 st.tree = cKDTree(ev[1]['hesai'])
                 self.say('Done. Nothing changes until you accept.', 'ok')
                 self.refresh(new_values=True)
@@ -434,6 +464,9 @@ class CalibScreen(QWidget):
         """A spin box moved (by hand, not by refresh): only that value changes, the others keep full precision."""
         if self.st.cand is None or self._setting:
             return
+        if self.st.unlisted:  # a change to what is in use is a new candidate, compared with it
+            self.st.cur, self.st.unlisted = calibration.load_latest(), None
+            self.st.run['current_fitness'] = fitness(self.st.run['livox'], self.st.tree, to_T(self.st.cur))[0]
         self.st.cand[key] = value
         self.st.tuned = True
         self.refresh()
@@ -443,26 +476,42 @@ class CalibScreen(QWidget):
         if st.run is None:
             return
         fit, rmse = fitness(st.run['livox'], st.tree, to_T(st.cand))
-        src = 'live' if st.source == LIVE else f'replay {st.name}'
+        src = st.run.get('source') or ('live' if st.source == LIVE else f'replay {st.name}')
+        note = f"self-calibration, {src}" + (', fine-tuned' if st.tuned else '')
+        said = metrics(st.run, fit, rmse, src, st.tuned)
         try:
-            saved = calibration.save_new(st.cand, metrics(st.run, fit, rmse, src, st.tuned),
-                                         f"self-calibration, {src}" + (', fine-tuned' if st.tuned else ''))
-        except OSError as e:  # the result stays on screen, so Accept can be retried
+            saved = calibration.save_new(st.cand, said, note)
+        except OSError as e:  # the result stays on screen, so it can be tried again
+            now = calibration.load_latest()
+            if now and now.get('note') == note and json.dumps(now.get('metrics'), sort_keys=True) == json.dumps(
+                    said, sort_keys=True) and all(now.get(k) == float(st.cand[k]) for k in engine.KEYS):
+                st.unlisted = str(e)  # calibration.json was written; only the list of earlier ones was not
+                self.say(f"In use now, but it couldn't be added to Earlier calibrations: {e}", 'warn')
+                return self.use(now)
             self.say(f'Could not save the calibration: {e}', 'warn')
             return self.refresh()
+        st.run = st.cand = st.tree = st.unlisted = None
+        st.cur, st.tuned = saved, False
+        self.say('Saved. The Record view and Review (latest) now use it.', 'ok')
+        self.use(saved)
+
+    def use(self, saved):
+        """Hand a calibration that calibration.json now holds to the views that draw with it."""
         self.tap.extrinsic = saved  # the Live view and the Replay "latest" choice use it from the next frame
         if self.player and self.player.ix:
             self.player.set_calibration(self.player.cal_mode)
-        st.run = st.cand = st.tree = None
-        st.cur, st.tuned = saved, False
-        self.say('Saved. The Record view and Review (latest) now use it.', 'ok')
         self.history()
         self.refresh()
         self.win.refresh_steps()
 
     def reject(self):
-        self.st.run = self.st.cand = self.st.tree = None
-        self.say('Nothing was saved. The calibration in use is unchanged.')
+        kept = self.st.unlisted
+        self.st.run = self.st.cand = self.st.tree = self.st.unlisted = None
+        if kept:
+            self.st.cur = calibration.load_latest()
+            self.say('In use. It is not listed in Earlier calibrations.', 'warn')
+        else:
+            self.say('Nothing was saved. The calibration in use is unchanged.')
         self.refresh()
         self.win.refresh_steps()
 
@@ -490,10 +539,12 @@ class CalibScreen(QWidget):
             fit, rmse = self.scores()
             was = run['current_fitness']
         working = 'Working…' if busy else ''
-        self.draw(self.now, st.cur, run, ok and (f'{pct(was)} match' if st.cur else 'Not calibrated: the raw Livox points'),
+        d = 1 if st.tuned else 0  # by hand: a tenth of a point shows which way a value should go
+        self.now.title.setText('Before' if st.unlisted else 'Now')
+        self.draw(self.now, st.cur, run, ok and (f'{pct(was, d)} match' if st.cur else 'Not calibrated: the raw Livox points'),
                   working or ('The two lidars as they line up now show here after a run.' if st.cur else
                               'No calibration yet.'))
-        self.draw(self.new, st.cand, run, ok and f"{pct(fit)} match{', adjusted by hand' if st.tuned else ''}",
+        self.draw(self.new, st.cand, run, ok and f"{pct(fit, d)} match{', adjusted by hand' if st.tuned else ''}",
                   working or 'The new alignment shows here after a run.')
         self.refresh_head(busy, fit, was)
         self.refresh_figures(fit, rmse, was, new_values)
@@ -516,7 +567,7 @@ class CalibScreen(QWidget):
         # where the points come from: up front before a run, out of the result's way after it
         self.col.removeWidget(self.source_box)
         self.col.insertWidget(self.col.indexOf(self.earlier) + 2 if ok else self.col.indexOf(self.results), self.source_box)
-        self.refresh_bar(busy, missing, was)
+        self.refresh_bar(busy, missing, fit, was)
 
     def refresh_head(self, busy, fit, was):
         st, run = self.st, self.st.run
@@ -527,7 +578,7 @@ class CalibScreen(QWidget):
                                  'This takes a moment. You can cancel.')
         if run is None:
             return self.head.set('none', 'Line up the two lidars', self.in_use())
-        state, title, sub = HEADLINES[verdict(was, fit)]
+        state, title, sub = HEADLINES[verdict(was, fit, 1 if st.tuned else 0)]
         if run['agree'] < run['starts']:
             state = 'warn'
             sub += f" Only {run['agree']} of {run['starts']} repeat attempts agree."
@@ -551,9 +602,9 @@ class CalibScreen(QWidget):
             self.numbers.setText('')
             return
         rows = self.rows
-        up = was is not None and verdict(was, fit) == 'better'
-        down = was is not None and fit < was - 0.005
-        d = 1 if st.tuned else 0  # by hand: a tenth of a point shows which way a value should go
+        d = 1 if st.tuned else 0
+        up = was is not None and verdict(was, fit, d) == 'better'
+        down = was is not None and shown(fit, d) < shown(was, d)
         rows['match'].set('ok' if up else 'warn' if down else 'info',
                           pct(fit, d) if was is None else f'{pct(was, d)} to {pct(fit, d)}')
         gap = f'{rmse * 100:.1f}\u00a0cm' if np.isfinite(rmse) else 'No matching points'
@@ -579,13 +630,19 @@ class CalibScreen(QWidget):
                 self.spins[key].setValue(c[key] * k)
         self._setting = False
 
-    def refresh_bar(self, busy, missing, was):
+    def refresh_bar(self, busy, missing, fit, was):
         st, run = self.st, self.st.run
         ok = run is not None
         for b in (self.accept_b, self.reject_b):
             b.setEnabled(ok and not busy)  # not while a new run is about to replace the result
             b.setVisible(ok)
-        self.reject_b.setText('Discard it' if ok and was is None else 'Keep the old one')
+        self.reject_b.setText('Done' if st.unlisted else 'Discard it' if ok and was is None else 'Keep the old one')
+        self.accept_b.setText('Try again' if st.unlisted else 'Use the new one')
+        # the filled button is the safer choice: the old one, when the new is worse or the attempts disagree
+        old = bool(ok and not st.unlisted and was is not None and (
+            run['agree'] < run['starts'] or verdict(was, fit, 1 if st.tuned else 0) == 'worse'))
+        set_role(self.accept_b, 'outline' if old else 'primary', 'check')
+        set_role(self.reject_b, 'primary' if old else 'outline')
         self.run_btn.setEnabled(busy or not missing)
         self.run_btn.setToolTip(missing[0] if missing else '')
         self.way.lead(*(missing[1:] if missing and not ok else (None,)))
@@ -597,7 +654,7 @@ class CalibScreen(QWidget):
         elif ok:
             self.run_btn.setText('Run again')
             set_role(self.run_btn, 'quiet')
-            title = 'Use the new alignment?'
+            title = 'In use now' if st.unlisted else 'Use the new alignment?'
             sub = st.msg[0] if st.msg[1] == 'warn' else 'Nothing changes until you accept.'
         else:
             self.run_btn.setText('Start calibration')
