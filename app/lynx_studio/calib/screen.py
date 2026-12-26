@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QDoubleSpinBox, QGridLayout, QHBoxLayout, QProgre
                                QWidget)
 
 from .. import calibration, progress
-from ..elements import ActionBar, HeadLine, btn, check_row, disclosure, note
+from ..elements import ActionBar, HeadLine, SidePane, btn, check_row, disclosure, note
 from ..live.screen import tint
 from ..replay.library import clock, friendly_name
 from ..replay.player import FUSED, submit
@@ -162,7 +162,8 @@ class CalibScreen(QWidget):
         self.column = QWidget()
         self.column.setFixedWidth(SIDE_WIDE)
         self.column.setLayout(V(self.mode, self.sides, spacing=10, margins=(0, 0, 0, 0)))
-        body = H(self.pages, self.column, spacing=24, margins=(24, 0, 24, 8))
+        self.dock = SidePane(self.column, 'the results', win.settings, 'calibrate')
+        body = H(self.pages, self.dock, spacing=6, margins=(16, 0, 16, 8))
         body.setStretch(0, 1)
         self.setLayout(V(body, self.bars, spacing=0, margins=(0, 0, 0, 0)))
         self.set_mode(mode)
@@ -293,6 +294,8 @@ class CalibScreen(QWidget):
     def adjust(self, on):
         """"Adjust by hand": the boxes under the exact figures, the first one ready for typing."""
         self.st.tuning = on
+        if on:
+            self.dock.set_open(True)
         self.spin_box.setVisible(on)
         if on:
             self.exact.set_open(True)

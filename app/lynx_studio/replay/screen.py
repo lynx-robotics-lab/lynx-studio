@@ -11,7 +11,7 @@ from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFrame, QHBoxLayout, QPushButton, QSplitter, QVBoxLayout,
                                QWidget)
 
-from ..elements import ActionBar, HeadLine, btn, note, set_icon
+from ..elements import ActionBar, HeadLine, SidePane, btn, note, set_icon
 from ..theme import T
 from ..viewbox import BoxedView, add_view_buttons
 from ..viewport import VERTEX, pack
@@ -70,7 +70,10 @@ class ReplayScreen(QWidget):
                  margins=(10, 0, 0, 0))
         left.setStretch(0, 1)
         self.build_bar()
-        body = H(left, V(self.library, margins=(0, 8, 24, 8)), spacing=0, margins=(0, 0, 0, 0))
+        self.dock = SidePane(self.library, 'the recordings', win.settings, 'review')
+        if pl.ix is None:
+            self.dock.set_open(True)  # nothing open yet: the list is where to start
+        body = H(left, self.dock, spacing=6, margins=(0, 0, 16, 8))
         body.setStretch(0, 1)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)

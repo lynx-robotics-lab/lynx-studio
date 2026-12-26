@@ -186,7 +186,7 @@ def test_point_colours_are_per_mode(qapp, xdg):
 def test_all_buttons_styled(qapp, xdg):
     """Every button carries a stylesheet role, so none render with the native look."""
     win = MainWindow(Settings())
-    roles = ('tab', 'ib', 'mt', 'primary', 'quiet', 'legend', 'rec', 'outline', 'fb', 'themeswitch', 'step', 'disc')
+    roles = ('tab', 'ib', 'mt', 'primary', 'quiet', 'legend', 'rec', 'outline', 'fb', 'themeswitch', 'step', 'disc', 'fold')
     assert all(b.objectName() in roles and (b.objectName() == 'outline' or f'#{b.objectName()}' in qapp.styleSheet())
                for b in win.findChildren(QPushButton))  # outline is the plain QPushButton rule
     win.close()

@@ -414,3 +414,36 @@ def test_moving_while_a_swallowed_click_is_held_drags_nothing(qapp):
     assert [i.text() for i in rows.selectedItems()] == ['one']
     rows.close()
     b.close()
+
+
+class _Kept:
+    """Stands in for the settings: `q` keeps what is set."""
+    def __init__(self):
+        self.q, self.d = self, {}
+
+    def value(self, k, default=None):
+        return self.d.get(k, default)
+
+    def setValue(self, k, v):
+        self.d[k] = v
+
+
+def test_a_side_pane_folds_away_and_stays_as_the_user_left_it(qapp):
+    from PySide6.QtWidgets import QLabel, QWidget
+    kept, screen = _Kept(), QWidget()
+    side = E.SidePane(QLabel('Results'), 'the results', kept, 'x')
+    side.setParent(screen)
+    screen.resize(500, 300)
+    side.resize(300, 300)
+    screen.show()
+    wide = side.sizeHint().width()
+    assert side.is_open() and side.pane.isVisible() and side.strip.accessibleName() == 'Hide the results' and not kept.d
+    side.strip.click()
+    assert not side.pane.isVisible() and side.strip.isVisible() and side.sizeHint().width() == 16 < wide
+    assert side.strip.accessibleName() == 'Show the results' and 'F9' in side.strip.toolTip()
+    assert not E.SidePane(QLabel('Results'), 'the results', kept, 'x').is_open()  # after a restart or a theme switch
+    side.set_open(True)  # the app needs it seen: the user's choice is not overwritten
+    assert side.pane.isVisible() and not E.SidePane(QLabel(''), 'the results', kept, 'x').is_open()
+    E.fold_side(screen)  # F9
+    assert not side.is_open()
+    screen.close()

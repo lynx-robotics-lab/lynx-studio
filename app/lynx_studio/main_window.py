@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, Q
 from . import __version__, brand, progress, theme
 from .calib.screen import CalibScreen
 from .devices.screen import DevicesScreen
-from .elements import STATES, StepBar, btn
+from .elements import STATES, StepBar, btn, fold_side
 from .live.rigd_client import RigdClient
 from .live.screen import LiveScreen, can_record
 from .live.tap import Tap
@@ -97,6 +97,7 @@ class MainWindow(QMainWindow):
         for n, (i, _) in enumerate(STEPS, 1):
             QShortcut(QKeySequence(f'Ctrl+{n}'), self, lambda i=i: self.go(i))
         QShortcut(QKeySequence(f'Ctrl+{len(STEPS) + 1}'), self, lambda: self.open_design())
+        QShortcut(QKeySequence('F9'), self, lambda: fold_side(self.stack.currentWidget())).setAutoRepeat(False)
         # ponytail: disk_usage runs on the GUI thread; a hung network mount would stall it. Move to a
         # worker if recordings ever live on NFS/SMB. U4 may also feed this from rigd status.
         self.disk_timer = QTimer(self, interval=5000, timeout=self.refresh_disk)

@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QVBoxLa
 
 from .. import progress, system_checks
 from ..devices.screen import recording
-from ..elements import STATES, ActionBar, CheckRow, ClickRow, HeadLine, btn, set_icon
+from ..elements import STATES, ActionBar, CheckRow, ClickRow, HeadLine, SidePane, btn, set_icon
 from ..icons import icon
 from ..live.screen import all_synced, hesai_sync, livox_sync, missing_lidars, ready, restyle
 from ..replay.player import submit
@@ -365,7 +365,8 @@ class SyncScreen(QWidget):
         self.next_btn = btn('Continue to Calibrate', 'primary', large=True)
         self.next_btn.clicked.connect(lambda: self.win.go(2))
         self.actions.add(self.record_btn, self.next_btn)
-        body = H(left, self.side, spacing=48, margins=(0, 12, 0, 0))
+        self.dock = SidePane(self.side, 'the checks', win.settings, 'sync')
+        body = H(left, self.dock, spacing=20, margins=(0, 8, 0, 0))
         body.setStretch(0, 1)
         self.setLayout(V(page(body, 1600), self.actions, spacing=0, margins=(0, 0, 0, 0)))
 

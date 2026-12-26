@@ -12,7 +12,8 @@ from .icons import icon
 from .theme import T
 from .widgets import ElidedLabel, H, L, V, segments, tabular
 
-__all__ = ['btn', 'guard', 'choice', 'StepBar', 'ActionBar', 'check_row', 'segments', 'note', 'disclosure', 'HeadLine']
+__all__ = ['btn', 'guard', 'choice', 'StepBar', 'ActionBar', 'check_row', 'segments', 'note', 'disclosure', 'HeadLine',
+           'SidePane', 'fold_side']
 
 STATES = {'ok': ('check', 'ok', 'passed'), 'warn': ('alert', 'warn', 'needs attention'), 'bad': ('x', 'bad', 'failed'),
           'off': ('circle-dot', 'fg3', 'not used'), 'none': (None, 'fg3', ''),
@@ -461,6 +462,73 @@ class Disclosure(QWidget):
 
 def disclosure(title, widget):
     return Disclosure(title, widget)
+
+
+class SidePane(QWidget):
+    """A pane at the right of a screen, with a strip on its left edge that folds it away and brings it back; F9 does the
+    same (the window's shortcut). `key` names it in the settings, which keep what the user chose; `words` is what the
+    strip calls it ('the recordings'). Code that needs the pane seen calls `set_open(True)`, which is not kept."""
+
+    def __init__(self, pane, words, settings, key):
+        super().__init__()
+        self.pane, self.words, self.q, self.key = pane, words, settings.q, f'panes/{key}'
+        self.strip = _Strip(self)
+        self.strip.clicked.connect(self.toggle)
+        guard(self.strip)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(6)
+        h.addWidget(self.strip)
+        h.addWidget(pane)
+        self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        self.set_open(str(self.q.value(self.key, 'open')) != 'folded')
+
+    def is_open(self):
+        return self.opened
+
+    def set_open(self, on):
+        self.opened = on
+        self.pane.setVisible(on)
+        self.strip.setToolTip(f"{'Hide' if on else 'Show'} {self.words} (F9)")
+        self.strip.setAccessibleName(f"{'Hide' if on else 'Show'} {self.words}")
+        self.strip.update()
+
+    def toggle(self):
+        self.set_open(not self.opened)
+        self.q.setValue(self.key, 'open' if self.opened else 'folded')
+
+
+class _Strip(QPushButton):
+    """The edge of a `SidePane`: a hairline with a chevron in the middle, lit under the pointer."""
+
+    def __init__(self, side):
+        super().__init__()
+        self.side = side
+        self.setObjectName('fold')
+        self.setFixedWidth(16)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        lit, mid = self.underMouse() or self.hasFocus(), self.height() / 2
+        p.fillRect(QRectF(7.5, 0, 1, self.height()), QColor(T['edge' if lit else 'line']))
+        p.setPen(QPen(QColor(T['acc_line' if self.hasFocus() else 'edge']), 2 if self.hasFocus() else 1))
+        p.setBrush(QColor(T['raised' if lit else 'chrome']))
+        p.drawRoundedRect(QRectF(1, mid - 22, 14, 44), 6, 6)
+        name = 'chevron-right' if self.side.opened else 'chevron-left'
+        p.drawPixmap(1, int(mid) - 7, icon(name, T['fg' if lit else 'fg2'], 14).pixmap(14, 14))
+        p.end()
+
+
+def fold_side(screen):
+    """F9: fold or bring back the side pane on show in `screen`."""
+    for s in screen.findChildren(SidePane):
+        if s.isVisible():
+            s.toggle()
 
 
 class HeadLine(QWidget):

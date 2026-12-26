@@ -174,6 +174,7 @@ QPushButton#legend, QPushButton#fb {{ padding: 2px 8px; text-align: left; font-s
 QPushButton#legend:focus, QPushButton#fb:focus {{ padding: 2px 8px; }}
 QPushButton#fb:disabled {{ color: {t['fg4']}; }}
 QPushButton#fb[rec="true"] {{ color: {t['rec']}; }}
+QPushButton#fold, QPushButton#fold:focus {{ background: transparent; border: none; padding: 0; min-height: 0; }}
 QPushButton#themeswitch, QPushButton#themeswitch:focus {{ background: transparent; border: none; padding: 0; min-height: 0; }}
 
 QCheckBox {{ color: {t['fg']}; spacing: 8px; }}
