@@ -15,15 +15,15 @@ from ..elements import ActionBar, HeadLine, SidePane, btn, note, set_icon
 from ..theme import T
 from ..viewbox import BoxedView, add_view_buttons
 from ..viewport import VERTEX, pack
-from ..widgets import H, L, V, div, popup_menu, segments
+from ..widgets import H, L, V, popup_menu, segments
 from .camera import ReplayCamera
 from .imu_strip import ImuStrip
 from .library import STOPPED_EARLY, WRITE_FAILED, Library, clock, friendly_name, session_saved, sync_badge
-from .player import HESAI, IMU_HALF_NS, LIVOX, Player
+from .player import FUSED, HESAI, IMU_HALF_NS, LIVOX, Player
 from .timeline import Timeline
 from .transport import Transport
 
-SOURCES = ('Both lidars', 'Hesai', 'Livox')  # the view's choices, in the player's order
+LIDARS = ('Both', 'Hesai', 'Livox')  # the view's choices, in the player's order
 CLOCKS = {'UTC · PTP': 'UTC, PTP', 'UTC · UNSYNCED': 'UTC, unsynced', 'SENSOR CLOCK': 'sensor clock'}
 
 
@@ -56,7 +56,7 @@ class ReplayScreen(QWidget):
         self.view.colorChanged.connect(win.set_sensor_color)
         self.build_floating()
         self.timeline, self.imu = Timeline(), ImuStrip(h=56)
-        self.transport = tr = Transport(pl.step_mode, pl.speed_i, pl.cal_mode)
+        self.transport = tr = Transport(pl.speed_i, pl.cal_mode)
 
         self.camera, self.zed_cloud = ReplayCamera(), None  # the recording's ZED, beside the 3D view
         self.camera.cloud.connect(self.on_cloud)
@@ -85,14 +85,13 @@ class ReplayScreen(QWidget):
         self.library.rootChanged.connect(lambda d: setattr(pl, 'root', d))
         self.library._scanned.connect(self.refresh_message)  # "nothing here yet" or "pick one"
         self.library._scanned.connect(self.refresh_bar)  # how the open recording ended, as it stands now
-        self.view.sourceChanged.connect(pl.set_source)
+        self.view.sourceChanged.connect(self.choose_lidar)
         self.timeline.seekRequested.connect(pl.seek_host)
         tr.first.clicked.connect(pl.first)
         tr.last.clicked.connect(pl.last_frame)
         tr.prev.clicked.connect(lambda: pl.step(-1))
         tr.next.clicked.connect(lambda: pl.step(+1))
         tr.play.clicked.connect(lambda: pl.play(not pl.playing))
-        tr.step.group.idClicked.connect(lambda i: setattr(pl, 'step_mode', i))
         tr.speed.group.idClicked.connect(pl.set_speed)
         tr.cal.group.idClicked.connect(pl.set_calibration)
         pl.busyChanged.connect(self.set_busy)
@@ -152,20 +151,9 @@ class ReplayScreen(QWidget):
 
     # ---------------------------------------------------------------- over the view
     def build_floating(self):
-        """The controls (colour, 3D / Top / Side, View) top left, a note under them, and the message in the middle."""
-        self.box = segments([])
-        self.colour_b, self.presets = add_view_buttons(self.box, self.view, self.colour_menu)
-        self.view_b = QPushButton('View')
-        self.view_b.setObjectName('mt')
-        self.view_b.setLayoutDirection(Qt.RightToLeft)
-        set_icon(self.view_b, 'chevron-down', T['fg3'], 15)
-        self.view_b.setToolTip('Which lidars the view shows')
-        self.view_b.clicked.connect(self.view_menu)
-        self.box.row.addSpacing(6)
-        self.box.row.addWidget(div(True))
-        self.box.row.addSpacing(6)
-        self.box.row.addWidget(self.view_b)
-        self.box.move(14, 8)
+        """The controls (lidars, colour, 3D / Top / Side) top left, a note under them, and the message in the middle."""
+        self.box = segments(LIDARS, self.player.source, lambda i: self.view.sourceChanged.emit(i))
+        self.colour_b, self.presets = add_view_buttons(self.box, self.view, self.colour_menu, after=True)
         self.label_colour()
         self.note = note('warn', '', '')
         self.note.setParent(self.view)
@@ -216,18 +204,13 @@ class ReplayScreen(QWidget):
         self.box.adjustSize()
         self.view.setMinimumWidth(self.box.sizeHint().width() + 28)  # the splitter never cuts the controls
 
-    def build_view_menu(self):
-        m = popup_menu(self)
-        for i, name in enumerate(SOURCES):
-            a = m.addAction(name)
-            a.setCheckable(True)
-            a.setChecked(self.player.source == i)
-            a.triggered.connect(lambda _=False, i=i: self.view.sourceChanged.emit(i))
-        return m
-
-    def view_menu(self):
-        from ..live.screen import below
-        below(self.build_view_menu(), self.view_b)
+    def choose_lidar(self, i):
+        """Show both lidars, the Hesai or the Livox; the step buttons follow: the Livox's own frames when it is alone."""
+        pl = self.player
+        pl.step_mode = LIVOX if i == LIVOX else FUSED
+        if pl.ix and pl.wanted:
+            pl.wanted = pl.ix.key(pl.wanted[0])  # after stepping by one Livox frame: the whole frame again
+        pl.set_source(i)
 
     def refresh_message(self, *_):
         """The big message in the middle of the view: why there is nothing to see (hidden once a frame is shown)."""

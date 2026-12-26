@@ -70,7 +70,7 @@ class Choice(QPushButton):
 
 
 class Transport(QWidget):
-    def __init__(self, step=0, speed=3, cal=0):
+    def __init__(self, speed=3, cal=0):
         super().__init__()
         self.first, self.prev = btn('', icon_name='skip-back', tip='First frame (Home)'), btn('', icon_name='step-back', tip='Previous frame (Left)')
         self.next, self.last = btn('', icon_name='step-forward', tip='Next frame (Right)'), btn('', icon_name='skip-forward', tip='Last frame (End)')
@@ -87,14 +87,13 @@ class Transport(QWidget):
         self.time = tabular(L(''))
         self.time.setMinimumWidth(self.time.fontMetrics().horizontalAdvance('00:00 of 00:00') + 8)
         self.info = tabular(L('', 'meta'))
-        self.step = Choice(['Both lidars', 'Hesai', 'Livox'], step, lambda n: f'Step: {n}', 'What one step moves by')
         self.speed = Choice([_speed(s) for s in SPEEDS], speed, lambda n: f'Speed: {n}', 'Playback speed')
         self.cal = Choice(['As recorded', 'Latest'], cal, str,
                           'Calibration that places the Livox on the Hesai')
-        for c, widest in ((self.step, 'Step: Both lidars'), (self.speed, 'Speed: 0.25×'), (self.cal, 'As recorded')):
-            c.setMinimumWidth(c.fontMetrics().horizontalAdvance(widest) + 46)  # never moves when the choice does
+        for c, widest in ((self.speed, 'Speed: 0.25×'), (self.cal, 'As recorded')):
+            c.setMinimumWidth(c.fontMetrics().horizontalAdvance(widest) + 42)  # never moves when the choice does
         self.choices = QWidget()
-        self.choices.setLayout(H(self.step, self.speed, self.cal, spacing=8, margins=(0, 0, 0, 0)))
+        self.choices.setLayout(H(self.speed, self.cal, spacing=8, margins=(0, 0, 0, 0)))
         buttons = QWidget()
         buttons.setLayout(H(self.first, self.prev, self.play, self.next, self.last, spacing=8, margins=(0, 0, 0, 0)))
         self.row1 = H(buttons, self.time, self.info, None, self.choices, spacing=16)

@@ -792,28 +792,51 @@ def test_time_frame_and_drop_downs(qapp, win, mini_session):
     wait_until(qapp, lambda: pl.shown == pl.wanted)
     at = library.clock((pl.last['t_host'] - pl.ix.t0) / 1e9)  # where the last frame starts, not the end
     assert at != '0:00' and tr.time.text().startswith(f'<b>{at}</b>') and tr.info.text().startswith('Frame 31 of 31, ')
-    assert (tr.step.text(), tr.speed.text(), tr.cal.text()) == ('Step: Both lidars', 'Speed: 1×', 'As recorded')
+    assert (tr.speed.text(), tr.cal.text()) == ('Speed: 1×', 'As recorded')
     menu = tr.speed.build_menu()
     assert [a.text() for a in menu.actions()][-1] == '8×'
     menu.actions()[-1].trigger()
     assert tr.speed.text() == 'Speed: 8×' and P.SPEEDS[pl.speed_i] == 8.0
-    tr.step.build_menu().actions()[2].trigger()
     tr.cal.build_menu().actions()[1].trigger()
-    assert pl.step_mode == P.LIVOX and pl.cal_mode == P.LATEST and tr.cal.text() == 'Latest'
+    assert pl.cal_mode == P.LATEST and tr.cal.text() == 'Latest'
     assert tr.play.text() == 'Play'
     tr.play.click()
     assert tr.play.text() == 'Pause'
     pl.play(False)
 
 
-def test_view_menu_picks_the_lidar(qapp, win, mini_session):
+def test_the_lidar_choice_over_the_view_shows_that_lidar_only(qapp, win, mini_session):
     sc, pl = screen(win), win.replay_player
     open_session(qapp, win, mini_session)
-    acts = {a.text(): a for a in sc.build_view_menu().actions() if a.text()}
-    assert acts['Both lidars'].isChecked() and set(acts) >= {'Both lidars', 'Hesai', 'Livox'}
-    acts['Hesai'].trigger()
-    assert pl.source == P.HESAI
-    assert {a.text(): a.isChecked() for a in sc.build_view_menu().actions()}['Hesai']
+    pl.step(+1)
+    wait_until(qapp, lambda: pl.shown == pl.wanted)
+
+    def pick(name):
+        [b] = [b for b in sc.box.group.buttons() if b.text() == name]
+        assert b.isVisibleTo(sc)
+        b.click()
+        wait_until(qapp, lambda: pl.shown == pl.wanted)
+        assert b.isChecked()
+        return [layer[0] for layer in pl.last['layers']]
+    assert sc.box.group.checkedButton().text() == 'Both'
+    assert pick('Hesai') == ['hes'] and pick('Livox') == ['liv']
+    h, l0, l1 = pl.shown
+    sc.transport.next.click()  # the Livox alone: by its own frames
+    wait_until(qapp, lambda: pl.shown == pl.wanted)
+    assert pl.shown[2] - pl.shown[1] == 1
+    assert pick('Both') == ['hes', 'liv'] and pl.shown == pl.ix.key(pl.shown[0])  # the whole frame again
+
+
+def test_the_recordings_fold_away_and_come_back_when_nothing_is_open(qapp, win, mini_session):
+    sc = screen(win)
+    open_session(qapp, win, mini_session)
+    sc.dock.strip.click()
+    assert not sc.library.isVisibleTo(sc)
+    win.build(win.mode)  # a theme switch keeps it folded
+    assert not screen(win).library.isVisibleTo(screen(win))
+    win.replay_player.ix = None
+    win.build(win.mode)
+    assert screen(win).library.isVisibleTo(screen(win))
 
 
 def test_messages_over_the_view_are_sentences_and_stay_whole(qapp, win, mini_session, tmp_path):

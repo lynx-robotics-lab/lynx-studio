@@ -56,7 +56,7 @@ CLOCK_STOPPED = ("The shared clock has stopped: the lidars' clocks will drift ap
 SYNC_WORDS = {'PTP LOCKED': 'PTP locked', 'SYNC UNKNOWN': 'Unknown', 'UNSYNCED': 'Not synced', 'SYNCED': 'Synced',
               'UNKNOWN': 'Unknown'}
 VIEWERS = ('Lidar and cameras', 'Cameras', 'IMU')
-SOURCES = ('Both lidars', 'Hesai only', 'Livox only')  # the tap's sources 0, 1, 2
+LIDARS = ('Both', 'Hesai', 'Livox')  # the tap's sources 0, 1, 2
 COLOURS = (('flat', 'Sensor'), ('intensity', 'Intensity'), ('height', 'Height'))
 LOW_DISK_S = 1800  # under this much recording time left the bar warns (rigd's DISK_WARN_S)
 # the big button and Ctrl+R do nothing this long after a recording starts (a double click must not stop it) or ends
@@ -361,15 +361,15 @@ class LiveScreen(QWidget):
         self.card.set_open(getattr(win, 'live_card_open', True))
         self.card.toggled.connect(lambda on: setattr(win, 'live_card_open', on))
         self.card.resized.connect(self.place_floating)
-        self.box = segments([])
-        self.colour_b, self.presets = add_view_buttons(self.box, self.view, self.colour_menu)
+        self.box = segments(LIDARS, self.tap.source, lambda i: self.view.sourceChanged.emit(i))
+        self.colour_b, self.presets = add_view_buttons(self.box, self.view, self.colour_menu, after=True)
         self.camera_parts = [self.box.row.itemAt(i).widget() for i in range(self.box.row.count())
                              if self.box.row.itemAt(i).widget()]  # colour and presets: the lidar view's only
         self.view_b = QPushButton('View')
         self.view_b.setObjectName('mt')
         self.view_b.setLayoutDirection(Qt.RightToLeft)
-        set_icon(self.view_b, 'chevron-down', T['fg3'], 15)
-        self.view_b.setToolTip('What the screen shows: viewers, lidars, cameras and display options')
+        set_icon(self.view_b, 'chevron-down', T['fg3'], 14)
+        self.view_b.setToolTip('What the screen shows: viewers, cameras and display options')
         self.view_b.clicked.connect(self.view_menu)
         rule = div(True)
         self.camera_parts.append(rule)
@@ -517,9 +517,6 @@ class LiveScreen(QWidget):
         for i, name in enumerate(VIEWERS):
             choice(name, page == i, lambda i=i: self.set_viewer(i))
         if page == 0:
-            m.addSeparator()
-            for i, name in enumerate(SOURCES):
-                choice(name, self.tap.source == i, lambda i=i: self.view.sourceChanged.emit(i))
             m.addSeparator()
             cal = self.zed3d.isEnabled()
             choice('ZED points in 3D' if cal else 'ZED points in 3D (calibrate a camera first)', self.zed3d.isChecked(),

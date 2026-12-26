@@ -1036,10 +1036,12 @@ def test_view_menu_switches_viewers_and_lidars(qapp, win):
             m.close()
         QTimer.singleShot(0, use)
         scr.view_menu()
-    pick('Hesai only')
-    assert win.tap.source == 1
+    hesai = next(b for b in scr.box.group.buttons() if b.text() == 'Hesai')  # beside the menu, in plain sight
+    hesai.click()
+    assert win.tap.source == 1 and hesai.isVisibleTo(scr)
     pick('IMU')
     assert scr.pages.currentIndex() == 2 and scr.card.parent() is scr.top_row and scr.card.compact and scr.colour_b.isHidden()
+    assert hesai.isHidden()  # the lidar view's only
     pick('Lidar and cameras')
     assert scr.pages.currentIndex() == 0 and scr.card.parent() is scr.view and not scr.colour_b.isHidden()
 
