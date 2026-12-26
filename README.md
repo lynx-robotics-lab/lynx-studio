@@ -91,7 +91,7 @@ Sync's title reads **Clocks are in sync** when the rig is ready to record.
 - **Sync:** wait for **Clocks are in sync**, or press the button for the problem it names.
 - **Calibrate:** press **Start calibration** on a still part of a recording chosen on the timeline, or on live frames (start the sensors first, with both lidars shown on Record). Compare the lidars as they are with the new result, then **Use the new one** or **Keep the old one**.
 - **Record:** type a name and press **Record** (it starts the sensors if they are stopped). Press **Stop and save** to finish. Ctrl+R does both while the sensors run, though not within a second of a recording starting or ending. If the lidars are not synced the bar says so, and the recording flags its timestamps as unsynced.
-- **Review:** pick a recording from the list and step or play through it. The View menu switches between **Both lidars**, **Hesai** and **Livox**.
+- **Review:** pick a recording from the list and step or play through it. **Both**, **Hesai** and **Livox** over the 3D view choose which lidar it shows; with the Livox alone the step buttons move by its own frames. The strip beside the list (or F9) folds the list away.
 
 ## Recordings
 

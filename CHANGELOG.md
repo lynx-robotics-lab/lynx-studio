@@ -17,7 +17,9 @@ The screens were redesigned. Recording, the file formats and your settings are a
 - **Five steps instead of tabs**, in the order of the work: **Connect** (was Devices), **Sync**, **Calibrate**, **Record** (was Live) and **Review** (was Replay). Each step's tile says where it stands, and Ctrl+1 to Ctrl+5 go to them.
 - **One main button per screen**, in a bar at the bottom that says where things stand and what to do next.
 - **Words in place of codes:** clock state, problems and results are said in plain sentences; the technical figures are under Details and Options.
-- **Record:** a status card over the lidar view; the sensor figures, streams and data quality moved to **Options**; viewers, lidar choice and display options moved to **View**. The button that ends a recording reads **Stop and save**.
+- **Record:** a status card over the lidar view; the sensor figures, streams and data quality moved to **Options**; viewers and display options moved to **View**. The button that ends a recording reads **Stop and save**.
+- **Both, Hesai, Livox** are buttons over the 3D view of Record and Review, and show that lidar alone. Review's "Step" list is gone: with the Livox alone the step buttons move by its own frames, otherwise by whole frames.
+- **More room for the data:** smaller buttons, step tiles, text and side panes, and every side pane folds away with the strip on its edge or F9; the app remembers it.
 - **Calibrate:** the three modes sit side by side, each with its result in the side pane. Lidar results are taken with **Use the new one** or left with **Keep the old one**.
 - **Ctrl+R and the Record button** do nothing for the second after a recording starts or ends, so that neither a double click nor a late "Stop and save" acts twice.
 - **Review** says when a full disk stopped a recording early. The search treats underscores as spaces and also finds a recording by its folder's name.

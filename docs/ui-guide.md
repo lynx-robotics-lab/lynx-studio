@@ -18,12 +18,12 @@ Everything except "Lynx Studio" and what follows it up to "Logos" is the common 
 
 ## A screen
 ```
-header       52   logo, app name, status, theme, settings
-steps        76   one tile per step, 8 apart; click any, any time
-content           3D view or list                  | side pane 380 (340 under 1400 wide)
-action bar   84   title and one line of why        |  quiet  outline  MAIN
+header       42   logo, app name, status, theme, settings
+steps        50   one tile per step, 8 apart; click any, any time
+content           3D view or list                  | side pane 320 (300 under 1400 wide), folds
+action bar   56   title and one line of why        |  quiet  outline  MAIN
 ```
-Side margin 24. Spacing comes in 4, 8, 12, 16, 24, 32. A side pane that can be taller than the window goes in `scrolled(...)`.
+Side margin 16. Spacing comes in 4, 6, 8, 12, 16, 20, 32. Keep it compact: the data gets the room, not the controls. A side pane that can be taller than the window goes in `scrolled(...)`.
 
 The bar's title says **where things stand** ("Ready to record"); the line under it says **what that means or what to do** ("Name it, press Record, then walk your route."). A disabled main button always has its reason there.
 
@@ -55,11 +55,11 @@ Take colours from `theme.T[...]` by their job, not their looks. Black is the dar
 Contrast: text at least 4.5:1, control borders and focus at least 3:1, in both modes.
 
 ## Type and shape
-Geist: body 15, meta and notes 13, section heading 16 semibold, bar title 20 semibold, headline 30 semibold (one per screen). Geist Mono only for commands, paths and code. Numbers that change or line up use tabular digits (`widgets.tabular`).
+Geist: body 14, meta and notes 12, section heading 14 semibold, bar title 16 semibold, headline 22 semibold (one per screen). Geist Mono only for commands, paths and code. Numbers that change or line up use tabular digits (`widgets.tabular`).
 
 Sizes and corners come from theme roles. A few painted and rich-text ones remain in screen files: add no new ones.
 
-Corners: large button 16; button, field and combo 12; step tile, list row, note, menu and floating box 14; segment 10 in a 14 track; menu item 9; checkbox 6. Buttons and fields are 40 high, the main button 52. No shadows, decorative gradients or glow; layers are told apart by `void`, `chrome` and `raised`.
+Corners: large button, step tile, list row, note, menu and floating box 10; button, field and combo 9; segment 8 in a 10 track; menu item 9; checkbox 6. Buttons and fields are 30 high, the main button 36, and nothing that is clicked is under 24. No shadows, decorative gradients or glow; layers are told apart by `void`, `chrome` and `raised`.
 
 ## Which element
 | Need | Use | Not |
@@ -140,6 +140,8 @@ indoor.setChecked(True)
 problem = note('warn', 'The left camera stopped', 'Check its cable, then press Look again.')
 problem.set('ok', 'The camera is back', '')
 ```
+**Side pane** `SidePane(pane, words, settings, key)`: every pane beside a 3D view or list goes in one, so it can be folded away with the strip on its edge or F9. What the user chose is kept under `key`; `words` names it in the tooltip ("Hide the results"). When a form or result opens inside it, call `set_open(True)`: never leave something waiting in a folded pane.
+
 **Disclosure** `disclosure(title, widget)`; `set_open(on)`, `set_title(title)`.
 ```python
 more = disclosure('Details', QLabel('Serial number, driver, log'))
@@ -232,7 +234,7 @@ The result is offered, never applied: "Use the new one" or "Keep the old one" (l
 Orbiting, panning and zooming the 3D views (the view presets have buttons), measuring by clicking on a camera picture, and giving one camera the whole strip on Record by double-clicking it.
 
 ### Sizes of its own
-Record's floating status card has radius 16. The Sync checks pane is 460 wide (380 under 1400) and the IMU pane 300. Colours painted on camera pictures (`PICTURE`) and the X, Y, Z axis colours (`AXIS_XYZ`) are in `theme.py`, outside the two modes. `calib/board.py` is a printed page: black ink, sizes in millimetres.
+The Sync checks pane is 380 wide (320 under 1400), Record's Options 330 (300), Review's recordings 320 (290) and the IMU pane 300. Colours painted on camera pictures (`PICTURE`) and the X, Y, Z axis colours (`AXIS_XYZ`) are in `theme.py`, outside the two modes. `calib/board.py` is a printed page: black ink, sizes in millimetres.
 
 ### Add a screen or a step
 The stack is `TABS` in `main_window.py` (0 Record, 1 Review, 2 Calibrate, 3 Sync, 4 Connect) and the tiles are `STEPS`. Tests and the screens use these numbers, so add at the end rather than renumber. A screen is a `QWidget` that takes the window and lays out its content over an `ActionBar`:
@@ -243,7 +245,7 @@ class NotesScreen(QWidget):
         self.win, self.head, self.actions = win, HeadLine(), ActionBar()
         self.done_b = btn('Done', 'primary', large=True)
         self.actions.add(self.done_b)
-        self.setLayout(V(V(self.head, margins=(24, 8, 24, 0)), None, self.actions, spacing=0, margins=(0, 0, 0, 0)))
+        self.setLayout(V(V(self.head, margins=(16, 8, 16, 0)), None, self.actions, spacing=0, margins=(0, 0, 0, 0)))
 
     def showEvent(self, e):
         super().showEvent(e)
