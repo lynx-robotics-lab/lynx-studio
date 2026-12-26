@@ -62,5 +62,5 @@ def build(scr):
     body = V(scr.locked, L('What to record', 'h'), streams, scr.path, L('Sensors', 'h'), *sensors,
              disclosure('Data quality', quality), None, spacing=14, margins=(0, 0, 0, 0))
     head = H(L('Options', 'h'), None, close)
-    side = panel(V(head, scrolled(body), spacing=10, margins=(0, 0, 0, 0)), 380, (20, 12, 6, 0))
+    side = panel(V(head, scrolled(body), spacing=10, margins=(0, 0, 0, 0)), 330, (14, 10, 4, 0))
     return side

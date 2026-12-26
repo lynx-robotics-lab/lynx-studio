@@ -456,11 +456,11 @@ class SensorRow(QFrame):
         self.setObjectName('checkrow')
         self.shown = self.state = None
         mark = QLabel()
-        mark.setPixmap(icon(icon_name, T['fg3'], 26).pixmap(26, 26))
-        mark.setFixedWidth(26)
+        mark.setPixmap(icon(icon_name, T['fg3'], 20).pixmap(20, 20))
+        mark.setFixedWidth(20)
         self.name_l, self.role_l = L(name, 'rowname'), L(role, 'muted', wrap=True)
         self.state_icon, self.status = QLabel(), L('', wrap=True)
-        self.state_icon.setFixedSize(18, 18)
+        self.state_icon.setFixedSize(16, 16)
         self.line = tabular(L('', 'muted', wrap=True))
         self.action = btn('', 'quiet')  # what the row offers now (`set_action`)
         self.action.hide()
@@ -473,10 +473,10 @@ class SensorRow(QFrame):
         self.details_b.toggled.connect(self._open)
         who, what = QWidget(), QWidget()
         who.setLayout(V(self.name_l, self.role_l, spacing=2, margins=(0, 0, 0, 0)))
-        who.setFixedWidth(300)
+        who.setFixedWidth(240)
         what.setLayout(H(self.state_icon, self.status, spacing=9, margins=(0, 0, 0, 0)))
-        what.setFixedWidth(190)
-        top = H(mark, who, what, self.line, self.buttons, self.details_b, spacing=20, margins=(4, 0, 0, 0))
+        what.setFixedWidth(170)
+        top = H(mark, who, what, self.line, self.buttons, self.details_b, spacing=16, margins=(4, 0, 0, 0))
         top.setStretch(3, 1)
 
         self.note_box = QWidget()
@@ -484,7 +484,7 @@ class SensorRow(QFrame):
         self.note_icon.setFixedSize(16, 16)
         self.notes.setTextFormat(Qt.PlainText)
         h = QHBoxLayout(self.note_box)
-        h.setContentsMargins(50, 0, 0, 0)
+        h.setContentsMargins(40, 0, 0, 0)
         h.setSpacing(9)
         h.addWidget(self.note_icon, 0, Qt.AlignTop)
         h.addWidget(self.notes, 1)
@@ -504,13 +504,13 @@ class SensorRow(QFrame):
         if settings_cb:
             self.settings_b.clicked.connect(lambda: settings_cb())
         self.more = H(self.settings_b, None)
-        self.details.setLayout(V(self.facts, self.hint, self.more, spacing=10, margins=(50, 4, 0, 4)))
+        self.details.setLayout(V(self.facts, self.hint, self.more, spacing=10, margins=(40, 2, 0, 2)))
         self.details.hide()
-        self.setLayout(V(top, self.note_box, self.details, spacing=8, margins=(0, 18, 0, 18)))
+        self.setLayout(V(top, self.note_box, self.details, spacing=6, margins=(0, 9, 0, 9)))
 
     def _open(self, on):
         self.details.setVisible(on)
-        set_icon(self.details_b, 'chevron-up' if on else 'chevron-down', T['fg3'], 17)
+        set_icon(self.details_b, 'chevron-up' if on else 'chevron-down', T['fg3'], 15)
 
     def set_action(self, text, on_action=None, kind='quiet', icon_name=None, enabled=True):
         b = self.action
@@ -522,7 +522,7 @@ class SensorRow(QFrame):
             b.setAccessibleName(f'{text}, {self.name_l.text()}')
             b.setIcon(QIcon())
             if icon_name:
-                set_icon(b, icon_name, T['fg'], 17)
+                set_icon(b, icon_name, T['fg'], 15)
             b.setStyle(b.style())  # re-polish: the role changed
         b.setEnabled(enabled)
 

@@ -90,7 +90,7 @@ def btn(text, kind='', icon_name=None, tip='', large=False):
     b.setProperty('large', large)
     if icon_name:
         ink = {'primary': T['on_acc'], 'rec': T['on_rec'], 'quiet': T['fg3'], 'danger': T['bad']}.get(kind, T['fg'])
-        set_icon(b, icon_name, ink, 19 if large else 17, bool(text))
+        set_icon(b, icon_name, ink, 16 if large else 15, bool(text))
     b.setToolTip(tip)
     if not text:
         b.setAccessibleName(tip)
@@ -141,7 +141,7 @@ class StepTile(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)  # equal tiles: the text never widens the window
-        self.setFixedHeight(76)
+        self.setFixedHeight(50)
         self.setMinimumWidth(96)
         self._describe()
         guard(self)
@@ -156,17 +156,17 @@ class StepTile(QPushButton):
         self.setAccessibleName(f'{self.name}, {self.sub}, {STEP_WORDS[self.state]}')
 
     def sizeHint(self):
-        return QSize(200, 76)
+        return QSize(200, 50)
 
     def _places(self):
         """(left margin, gap after the circle, width left for the texts)."""
-        pad, gap = (20, 14) if self.width() >= 200 else (12, 10)
-        return pad, gap, max(0, self.width() - pad - 28 - gap - 8)
+        pad, gap = (12, 10) if self.width() >= 200 else (10, 8)
+        return pad, gap, max(0, self.width() - pad - 22 - gap - 8)
 
     def tip(self):
         """The tooltip: the whole text of a line that was cut, then the tile's own."""
         w = self._places()[2]
-        cut = [t for t, f in ((self.name, _font(15, QFont.DemiBold)), (self.sub, _font(13)))
+        cut = [t for t, f in ((self.name, _font(14, QFont.DemiBold)), (self.sub, _font(12)))
                if QFontMetrics(f).horizontalAdvance(t) > w]
         return '\n'.join(cut + [self.toolTip()] if self.toolTip() else cut)
 
@@ -188,9 +188,9 @@ class StepTile(QPushButton):
         ink = QColor(T['on_rec' if live else 'on_acc' if on else 'fg4' if off else 'fg'])
         p.setPen(Qt.NoPen)
         p.setBrush(fill)
-        p.drawRoundedRect(QRectF(self.rect()), 14, 14)
+        p.drawRoundedRect(QRectF(self.rect()), 10, 10)
         pad, gap, w = self._places()
-        circle = QRectF(pad, self.height() / 2 - 14, 28, 28)
+        circle = QRectF(pad, self.height() / 2 - 11, 22, 22)
         mark = None if on or off else {'done': 'ok', 'warn': 'warn'}.get(self.state)
         if on:
             p.setBrush(ink)
@@ -200,11 +200,11 @@ class StepTile(QPushButton):
             p.setPen(QPen(QColor(T[mark or ('line' if off else 'edge')]), 1.5))
             p.drawEllipse(circle.adjusted(.75, .75, -.75, -.75))
         if mark:
-            pm = icon(STATES[mark][0], T[mark], 16).pixmap(16, 16)
-            p.drawPixmap(int(circle.center().x() - 8), int(circle.center().y() - 8), pm)
+            pm = icon(STATES[mark][0], T[mark], 14).pixmap(14, 14)
+            p.drawPixmap(int(circle.center().x() - 7), int(circle.center().y() - 7), pm)
         else:
             p.setPen(fill if on else QColor(T['fg4' if off else 'fg3']))
-            p.setFont(_font(13, QFont.DemiBold))
+            p.setFont(_font(12, QFont.DemiBold))
             p.drawText(circle, Qt.AlignCenter, str(self.number))
         x = circle.right() + gap
         muted = QColor(ink)
@@ -212,17 +212,17 @@ class StepTile(QPushButton):
             muted.setAlphaF(.75)
         elif not off:
             muted = QColor(T['warn' if self.state == 'warn' else 'fg3'])
-        name_top = 18 if self.sub else 28  # alone, the name sits in the middle
-        for text, font, color, top in ((self.name, _font(15, QFont.DemiBold), ink, name_top),
-                                       (self.sub, _font(13), muted, 40)):
+        name_top = 7 if self.sub else 16  # alone, the name sits in the middle
+        for text, font, color, top in ((self.name, _font(14, QFont.DemiBold), ink, name_top),
+                                       (self.sub, _font(12), muted, 25)):
             p.setFont(font)
             p.setPen(color)
-            p.drawText(QRectF(x, top, w, 19), Qt.AlignLeft | Qt.AlignVCenter,
+            p.drawText(QRectF(x, top, w, 18), Qt.AlignLeft | Qt.AlignVCenter,
                        QFontMetrics(font).elidedText(text, Qt.ElideRight, w))
         if self.hasFocus():
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(T['acc_line']), 2))
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 13, 13)
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 9, 9)
         p.end()
 
 
@@ -256,14 +256,14 @@ class ActionBar(QFrame):
 
     def __init__(self):
         super().__init__()
-        self.setFixedHeight(84)
+        self.setFixedHeight(56)
         self.title = ElidedLabel('bartitle', Qt.ElideRight)
         self.sub = tabular(ElidedLabel('muted', Qt.ElideRight))
         h = QHBoxLayout(self)
-        h.setContentsMargins(24, 0, 24, 0)
-        h.setSpacing(24)
-        h.addLayout(V(None, self.title, self.sub, None, spacing=2), 1)
-        self.buttons = H(spacing=12)
+        h.setContentsMargins(16, 0, 16, 0)
+        h.setSpacing(16)
+        h.addLayout(V(None, self.title, self.sub, None, spacing=0), 1)
+        self.buttons = H(spacing=8)
         h.addLayout(self.buttons)
 
     def set_text(self, title, sub=''):
@@ -281,15 +281,15 @@ class CheckRow(QFrame):
     def __init__(self, state, label, value='', sub=''):
         super().__init__()
         self.setObjectName('checkrow')
-        self.setMinimumHeight(48)
+        self.setMinimumHeight(34)
         self.label = label
-        self.icon = _icon_label(18)
+        self.icon = _icon_label(16)
         self.sub_l = L('', 'meta', wrap=True)
         self.value_l = tabular(L('', 'muted', wrap=True))
         self.value_l.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         h = QHBoxLayout(self)
-        h.setContentsMargins(0, 6, 0, 6)
-        h.setSpacing(12)
+        h.setContentsMargins(0, 4, 0, 4)
+        h.setSpacing(10)
         h.addWidget(self.icon)
         self.name_l = L(label, wrap=True)
         h.addLayout(V(self.name_l, self.sub_l, spacing=1), 3)
@@ -319,8 +319,8 @@ class ClickRow(CheckRow):
         super().__init__(state, label, value, sub)
         self.down = False
         if chevron:
-            mark = _icon_label(18)
-            mark.setPixmap(icon('chevron-right', T['fg3'], 18).pixmap(18, 18))
+            mark = _icon_label(16)
+            mark.setPixmap(icon('chevron-right', T['fg3'], 16).pixmap(16, 16))
             self.name_l.setWordWrap(False)
             self.layout().setStretch(1, 0)  # the label's column: the value takes the room
             self.layout().addWidget(mark)
@@ -397,11 +397,11 @@ class Note(QFrame):
     def __init__(self, state, title, text):
         super().__init__()
         self.setObjectName('notebox')
-        self.icon = _icon_label(20)
+        self.icon = _icon_label(16)
         self.title_l, self.text_l = L('', 'strong', wrap=True), L('', 'muted', wrap=True)
         h = QHBoxLayout(self)
-        h.setContentsMargins(16, 14, 16, 14)
-        h.setSpacing(12)
+        h.setContentsMargins(12, 10, 12, 10)
+        h.setSpacing(10)
         h.addWidget(self.icon, 0, Qt.AlignTop)
         h.addLayout(V(self.title_l, self.text_l, spacing=3), 1)
         self.set(state, title, text)
@@ -430,7 +430,7 @@ class Disclosure(QWidget):
         self.button.setFocusPolicy(Qt.TabFocus)
         self.button.setCursor(Qt.PointingHandCursor)
         guard(self.button)
-        self.chevron = _icon_label(18)
+        self.chevron = _icon_label(16)
         h = QHBoxLayout(self.button)
         h.setContentsMargins(0, 0, 0, 0)
         self.label = label = QLabel(title)
@@ -456,7 +456,7 @@ class Disclosure(QWidget):
 
     def _show(self, on):
         self.widget.setVisible(on)
-        self.chevron.setPixmap(icon('chevron-up' if on else 'chevron-down', T['fg3'], 18).pixmap(18, 18))
+        self.chevron.setPixmap(icon('chevron-up' if on else 'chevron-down', T['fg3'], 16).pixmap(16, 16))
 
 
 def disclosure(title, widget):
@@ -464,19 +464,19 @@ def disclosure(title, widget):
 
 
 class HeadLine(QWidget):
-    """An icon plus a 30 px headline and a muted line under it."""
+    """An icon plus a 22 px headline and a muted line under it."""
 
     def __init__(self, state='none', title='', sub=''):
         super().__init__()
-        self.icon = _icon_label(30)
+        self.icon = _icon_label(22)
         self.title_l, self.sub_l = tabular(L('', 'headline', wrap=True)), tabular(L('', 'muted', wrap=True))
         f = self.title_l.font()
-        f.setLetterSpacing(QFont.AbsoluteSpacing, -.6)  # QSS cannot
+        f.setLetterSpacing(QFont.AbsoluteSpacing, -.3)  # QSS cannot
         self.title_l.setFont(f)
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(8)
-        v.addLayout(H(self.icon, self.title_l, spacing=12))
+        v.setSpacing(4)
+        v.addLayout(H(self.icon, self.title_l, spacing=10))
         v.addWidget(self.sub_l)
         v.itemAt(0).layout().setStretch(1, 1)
         self.set(state, title, sub)

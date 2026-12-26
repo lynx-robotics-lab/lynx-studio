@@ -25,7 +25,7 @@ def add_view_buttons(box, view, colour_menu, after=False):
     colour_b = QPushButton()
     colour_b.setObjectName('mt')
     colour_b.setLayoutDirection(Qt.RightToLeft)  # the chevron after the words
-    set_icon(colour_b, 'chevron-down', T['fg3'], 15)
+    set_icon(colour_b, 'chevron-down', T['fg3'], 14)
     colour_b.setToolTip('What the point colours show, and the display options')
     colour_b.clicked.connect(colour_menu)
 
@@ -46,6 +46,6 @@ def add_view_buttons(box, view, colour_menu, after=False):
         b.clicked.connect(lambda _, n=name: view.set_preset(n))
         presets.addButton(b, i)
         box.row.addWidget(b)
-    box.move(24, 8)
+    box.move(16, 8)
     view.box = box
     return colour_b, presets

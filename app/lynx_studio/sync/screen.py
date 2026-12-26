@@ -236,9 +236,9 @@ class OffsetTrace(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(T['chrome']))
-        p.drawRoundedRect(QRectF(self.rect()), 14, 14)
+        p.drawRoundedRect(QRectF(self.rect()), 10, 10)
         font = self.font()
-        font.setPixelSize(13)
+        font.setPixelSize(12)
         p.setFont(font)
         W, Hh, left, right = self.width(), self.height() - 22, 64, self.width() - 16
         pts = self.points()
@@ -356,7 +356,7 @@ class SyncScreen(QWidget):
         self.checks = V(spacing=0, margins=(0, 0, 0, 0))
         self.side = QWidget()
         self.side.setLayout(V(L('Checks', 'h'), self.checks, None, margins=(0, 0, 0, 0)))
-        self.side.setFixedWidth(460)
+        self.side.setFixedWidth(380)
 
         self.actions = ActionBar()
         self.record_btn = btn('Record without sync', 'quiet', large=True,
@@ -384,7 +384,7 @@ class SyncScreen(QWidget):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        self.side.setFixedWidth(380 if self.width() < 1400 else 460)
+        self.side.setFixedWidth(320 if self.width() < 1400 else 380)
 
     # ---------------------------------------------------------------- live data
     def on_view(self, v):

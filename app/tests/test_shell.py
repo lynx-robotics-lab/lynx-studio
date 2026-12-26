@@ -223,7 +223,7 @@ def test_brand_icon_renders_and_matches_the_brand_master(qapp, xdg):
     assert img.width() == 44 and img.pixelColor(22, 4).alpha() == 255 and img.pixelColor(0, 0).alpha() == 0  # dark tile, rounded corner
     assert len(app_icon().availableSizes()) == 7
     win = MainWindow(Settings())
-    assert any(l.pixmap() and not l.pixmap().isNull() and l.pixmap().width() == 26 for l in win.findChildren(QLabel))
+    assert any(l.pixmap() and not l.pixmap().isNull() and l.pixmap().width() == 22 for l in win.findChildren(QLabel))
     win.close()
 
 
@@ -292,7 +292,7 @@ def test_live_side_pane_is_narrower_under_1400_and_nothing_in_it_is_cut(qapp, xd
     win.show()
     lv = win.stack.widget(0)
     lv.options_btn.setChecked(True)  # the pane is closed until asked for
-    for w, side in ((1600, 380), (1280, 340)):
+    for w, side in ((1600, 330), (1280, 300)):
         win.resize(w, 720)
         qapp.processEvents()
         assert lv.side.width() == side

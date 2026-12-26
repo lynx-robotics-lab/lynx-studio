@@ -24,7 +24,7 @@ class Trace(QWidget):
     def __init__(self):
         super().__init__()
         self.pts = ()
-        self.setFixedSize(76, 18)
+        self.setFixedSize(60, 16)
 
     def paintEvent(self, _e):
         if len(self.pts) < 2:
@@ -43,7 +43,7 @@ class Row(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName('checkrow')
-        self.setFixedHeight(34)
+        self.setFixedHeight(28)
         self.state = None
         self.icon, self.name, self.trace = QLabel(), ElidedLabel(mode=Qt.ElideRight), Trace()
         self.value = tabular(L('', 'muted'))
@@ -83,8 +83,8 @@ class Headline(QLabel):
 
     def extra_height(self):
         """What the lines after the first take."""
-        fm = self.fontMetrics()  # 230: the card less its margins, icon and chevron
-        return max(0, fm.boundingRect(0, 0, 230, 1000, Qt.TextWordWrap, self.full).height() - fm.height())
+        fm = self.fontMetrics()  # 180: the card less its margins, icon and chevron
+        return max(0, fm.boundingRect(0, 0, 180, 1000, Qt.TextWordWrap, self.full).height() - fm.height())
 
 
 class StatusCard(QFrame):
@@ -93,7 +93,7 @@ class StatusCard(QFrame):
     opens it for the moment, in the room there is (`set_room`), scrolling."""
     resized = Signal()
     toggled = Signal(bool)  # the user's choice, open or folded
-    WIDTH = 320
+    WIDTH = 270
 
     def __init__(self):
         super().__init__()
@@ -122,7 +122,7 @@ class StatusCard(QFrame):
         b.addWidget(self.notes)
         b.addWidget(self.foot)
         v = QVBoxLayout(self)
-        v.setContentsMargins(16, 10, 12, 12)
+        v.setContentsMargins(12, 8, 8, 8)
         v.setSpacing(4)
         v.addLayout(head)
         self.scroll = QScrollArea()

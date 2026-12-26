@@ -45,7 +45,7 @@ class Choice(QPushButton):
         self.setFocusPolicy(Qt.TabFocus)
         self.setCursor(Qt.PointingHandCursor)
         self.setLayoutDirection(Qt.RightToLeft)  # the chevron after the words
-        set_icon(self, 'chevron-down', T['fg3'], 15)
+        set_icon(self, 'chevron-down', T['fg3'], 14)
         self.setStyleSheet('QPushButton { padding: 0 10px; } QPushButton:focus { padding: 0 9px; }')
         self.clicked.connect(self.menu_)
         self._label()
@@ -76,13 +76,13 @@ class Transport(QWidget):
         self.next, self.last = btn('', icon_name='step-forward', tip='Next frame (Right)'), btn('', icon_name='skip-forward', tip='Last frame (End)')
         for b, name in ((self.first, 'skip-back'), (self.prev, 'step-back'), (self.next, 'step-forward'),
                         (self.last, 'skip-forward')):
-            _dim(b, name, 17)
-            b.setFixedWidth(40)
+            _dim(b, name, 15)
+            b.setFixedWidth(32)
             b.setStyleSheet('QPushButton { padding: 0; }')
         for b in (self.prev, self.next):
             b.setProperty('repeats', True)  # stepping by quick clicks is meant (`elements.guard`)
         self.play = btn('Play', 'primary')
-        self.play.setMinimumWidth(104)
+        self.play.setMinimumWidth(80)
         self.set_playing(False)
         self.time = tabular(L(''))
         self.time.setMinimumWidth(self.time.fontMetrics().horizontalAdvance('00:00 of 00:00') + 8)
@@ -99,7 +99,7 @@ class Transport(QWidget):
         buttons.setLayout(H(self.first, self.prev, self.play, self.next, self.last, spacing=8, margins=(0, 0, 0, 0)))
         self.row1 = H(buttons, self.time, self.info, None, self.choices, spacing=16)
         self.row2 = H(None, spacing=16, margins=(0, 0, 0, 0))  # what does not fit beside the buttons
-        self.setLayout(V(self.row1, self.row2, spacing=4, margins=(14, 8, 20, 8)))
+        self.setLayout(V(self.row1, self.row2, spacing=4, margins=(8, 4, 8, 4)))
         self._lead = buttons.sizeHint().width() + 16 + self.time.minimumWidth() + 34  # what always stays in row 1
         self.setMinimumWidth(max(self._lead, self.choices.sizeHint().width() + 34))
 

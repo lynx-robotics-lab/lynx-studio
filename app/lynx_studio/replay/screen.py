@@ -123,7 +123,7 @@ class ReplayScreen(QWidget):
         self.motion_b.setFocusPolicy(Qt.TabFocus)
         self.motion_b.setCursor(Qt.PointingHandCursor)
         self.motion_b.setObjectName('quiet')  # a line, not a button-sized one
-        self.motion_b.setStyleSheet('QPushButton { background: transparent; padding: 0 4px; min-height: 0; font-size: 13px; }')
+        self.motion_b.setStyleSheet('QPushButton { background: transparent; padding: 0 4px; min-height: 0; font-size: 12px; }')
         self.motion_b.clicked.connect(self.choose_motion)
 
     def choose_motion(self, on):
@@ -138,7 +138,7 @@ class ReplayScreen(QWidget):
         chosen = getattr(self.win, 'review_motion', None)
         opened = self.window().height() >= 900 if chosen is None else chosen
         self.motion_b.setChecked(opened)
-        set_icon(self.motion_b, 'chevron-up' if opened else 'chevron-down', T['fg3'], 15)
+        set_icon(self.motion_b, 'chevron-up' if opened else 'chevron-down', T['fg3'], 14)
         self.timeline.setVisible(has)
         self.motion_b.setVisible(has)
         self.imu.setVisible(has and opened)
@@ -189,7 +189,7 @@ class ReplayScreen(QWidget):
                 lay.activate()
             h = w.layout().totalHeightForWidth(w.width())
             w.setFixedHeight(h if h > 0 else w.sizeHint().height())
-        self.note.move(14, self.box.geometry().bottom() + 9)
+        self.note.move(16, self.box.geometry().bottom() + 9)
         self.message.move((view.width() - self.message.width()) // 2, (view.height() - self.message.height()) // 2)
 
     def colour_menu(self):
@@ -390,7 +390,7 @@ class ReplayScreen(QWidget):
             w.click()
 
     def resizeEvent(self, e):
-        self.library.setFixedWidth(340 if self.width() < 1400 else 380)  # the screen is as wide as the window
+        self.library.setFixedWidth(290 if self.width() < 1400 else 320)  # the screen is as wide as the window
         super().resizeEvent(e)
         self.show_lanes()  # the window's height decides whether Motion starts open
 

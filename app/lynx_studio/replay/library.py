@@ -160,7 +160,7 @@ class Row(QWidget):
         self.status.set_full(self.words)
         line = H(mark, self.status, spacing=6)
         line.setStretch(1, 1)
-        self.setLayout(V(self.name, self.meta, line, spacing=2, margins=(14, 10, 14, 10)))
+        self.setLayout(V(self.name, self.meta, line, spacing=1, margins=(10, 7, 10, 7)))
         tip = [f"Folder: {Path(r['path']).name}", f"Recorded: {', '.join(r['streams']) or 'no lidar or IMU data'}"]
         self.setToolTip('\n'.join(tip))
         self.setAccessibleName(', '.join([r['name'], *facts, self.words]))
@@ -170,7 +170,7 @@ class Row(QWidget):
             p = QPainter(self)
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(QColor(T['acc_line']), 2))
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 12, 12)
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 9, 9)
             p.end()
 
 
@@ -191,7 +191,7 @@ class Library(QWidget):
         self.choose = btn('Choose folder', 'quiet')
         self.choose.clicked.connect(self.pick_folder)
         self.search = QLineEdit()
-        self.search.setPlaceholderText('Search recordings')
+        self.search.setPlaceholderText('Search')
         self.search.setAccessibleName('Search recordings')
         self.search.addAction(icon('search', T['fg3'], 16), QLineEdit.LeadingPosition)
         for b in self.search.findChildren(QToolButton):  # Qt's own icon button in the field

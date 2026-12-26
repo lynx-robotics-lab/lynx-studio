@@ -29,7 +29,7 @@ def bar():
 
 def test_step_bar_ids_states_click_and_elision(qapp):
     b = bar()
-    b.resize(1232, 76)  # a 1280 window less its margins
+    b.resize(1248, 50)  # a 1280 window less its margins
     b.show()
     qapp.processEvents()
     assert sorted(b.tiles) == [0, 1, 2, 3, 4] and b.group.exclusive() and b.group.button(4) is b.tiles[4]
@@ -42,7 +42,7 @@ def test_step_bar_ids_states_click_and_elision(qapp):
     QTest.mouseClick(b.tiles[2], Qt.LeftButton)
     QTest.mouseClick(b.tiles[1], Qt.LeftButton)
     assert got == [2, 1] and b.group.checkedId() == 1 and not b.tiles[2].isChecked()
-    assert [(t.focusPolicy(), t.height()) for t in b.tiles.values()] == [(Qt.TabFocus, 76)] * 5
+    assert [(t.focusPolicy(), t.height()) for t in b.tiles.values()] == [(Qt.TabFocus, 50)] * 5
     painted = []
     b.tiles[4].update = lambda *a: painted.append(1)
     b.set_step(4, 'done', '2 of 5 sensors live')
@@ -57,21 +57,21 @@ def test_action_bar_check_row_segments_note_disclosure_headline(qapp):
     quiet, main = E.btn('Open folder', 'quiet', large=True), E.btn('Continue', 'primary', large=True)
     a.add(quiet, main)
     a.set_text('6th floor s1 ' * 30, 'Selected. Your original files are never changed.')
-    a.resize(1280, 84)
+    a.resize(1280, 56)
     a.show()
     qapp.processEvents()
-    assert a.height() == 84 and main.height() == 52 and quiet.x() < main.x() and main.geometry().right() <= 1280 - 23
+    assert a.height() == 56 and main.height() == 36 and quiet.x() < main.x() and main.geometry().right() <= 1280 - 15
     assert a.title.text() != a.title.full and a.title.toolTip() == a.title.full  # cut, the whole text in the tooltip
-    assert E.btn('Small').sizeHint().height() == 40
+    assert E.btn('Small').sizeHint().height() == 30
     worded, large = E.btn('Add', icon_name='plus'), E.btn('Add', icon_name='plus', large=True)
-    assert (worded.iconSize().width(), large.iconSize().width()) == (17 + E.ICON_GAP, 19 + E.ICON_GAP)  # room before words
+    assert (worded.iconSize().width(), large.iconSize().width()) == (15 + E.ICON_GAP, 16 + E.ICON_GAP)  # room before words
     only_icon = E.btn('', icon_name='trash', tip='Delete')
     assert only_icon.iconSize().width() == only_icon.iconSize().height()
     assert only_icon.accessibleName() == 'Delete' and not only_icon.icon().isNull()
 
     r = E.check_row('ok', 'Lost data', 'None')
     r.show()
-    assert r.minimumHeight() == 48 and r.accessibleName() == 'Lost data, None, passed' and r.icon.isVisible()
+    assert r.minimumHeight() == 34 and r.accessibleName() == 'Lost data, None, passed' and r.icon.isVisible()
     r.set('warn', '3 gaps', '84 ms at the start')
     assert r.value_l.text() == '3 gaps' and r.sub_l.text() == '84 ms at the start' and 'needs attention' in r.accessibleName()
     r.set('none', '')
@@ -126,7 +126,7 @@ def test_states_move_nothing_and_cut_text_has_a_tooltip(qapp):
         b.setDown(False)
     assert switch.focusPolicy() == Qt.TabFocus
     s = bar()
-    s.resize(1232, 76)
+    s.resize(1248, 50)
     s.show()
     qapp.processEvents()
     s.tiles[3].setToolTip('Ctrl+2')

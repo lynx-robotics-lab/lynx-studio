@@ -108,7 +108,7 @@ class DisplayPanel(QFrame):
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(QColor(T['edge']))
         p.setBrush(QColor(T['chrome']))
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 14, 14)
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 10, 10)
         p.end()
 
     def set(self, **kw):

@@ -156,7 +156,7 @@ class CalibScreen(QWidget):
             self.pages.addWidget(view)
             self.sides.addWidget(side)
             self.bars.addWidget(bar)
-        self.bars.setFixedHeight(84)
+        self.bars.setFixedHeight(56)
         mode = getattr(win, 'calib_mode', 0)
         self.mode = segments(list(MODES), mode, self.set_mode)
         self.column = QWidget()

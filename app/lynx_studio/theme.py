@@ -87,51 +87,51 @@ def qss(t=T):
     rec_hover, rec_down = _mix(t['rec_fill'], shade, .9), _mix(t['rec_fill'], shade, .78)
     down_bg = _mix(t['fg'], t['raised'], .1)  # pressed: a step past hover, the border stays where it is
     return f"""
-* {{ font-family: '{SANS}'; font-size: 15px; color: {t['fg']}; }}
+* {{ font-family: '{SANS}'; font-size: 14px; color: {t['fg']}; }}
 #root, #header, #footer, #tabs, QDialog {{ background: {t['void']}; }}
 #chrome {{ background: {t['chrome']}; }}
 #depthpanel {{ background: {t['chrome']}; border-left: 1px solid {t['line']}; }}
-QToolTip {{ background: {t['chrome']}; color: {t['fg']}; border: 1px solid {t['edge']}; padding: 5px 8px; font-size: 13px; }}
+QToolTip {{ background: {t['chrome']}; color: {t['fg']}; border: 1px solid {t['edge']}; padding: 5px 8px; font-size: 12px; }}
 * {{ selection-background-color: {t['acc_fill']}; selection-color: {t['on_acc']}; }}  /* not the desktop's accent */
 
-QLabel#word {{ font-size: 17px; font-weight: 600; }}
-QLabel#status {{ font-size: 13px; color: {t['acc_ink']}; }}
-QLabel#badge {{ font-size: 13px; font-weight: 600; color: {t['fg3']}; border: 1px solid {t['edge']}; border-radius: 10px;
+QLabel#word {{ font-size: 15px; font-weight: 600; }}
+QLabel#status {{ font-size: 12px; color: {t['acc_ink']}; }}
+QLabel#badge {{ font-size: 12px; font-weight: 600; color: {t['fg3']}; border: 1px solid {t['edge']}; border-radius: 10px;
                padding: 3px 10px; }}
-QLabel#note {{ font-size: 13px; color: {t['fg2']}; }}
-QLabel#meta {{ font-size: 13px; color: {t['fg3']}; }}
-QLabel#metaw {{ font-size: 13px; color: {t['fg2']}; }}
+QLabel#note {{ font-size: 12px; color: {t['fg2']}; }}
+QLabel#meta {{ font-size: 12px; color: {t['fg3']}; }}
+QLabel#metaw {{ font-size: 12px; color: {t['fg2']}; }}
 QLabel#muted {{ color: {t['fg3']}; }}
 QLabel#strong {{ font-weight: 600; }}
-QLabel#h {{ font-size: 16px; font-weight: 600; }}
-QLabel#rowname {{ font-size: 17px; font-weight: 600; }}
-QLabel#cmd {{ font-family: '{MONO}'; font-size: 13px; color: {t['fg2']}; }}
+QLabel#h {{ font-size: 14px; font-weight: 600; }}
+QLabel#rowname {{ font-size: 15px; font-weight: 600; }}
+QLabel#cmd {{ font-family: '{MONO}'; font-size: 12px; color: {t['fg2']}; }}
 QLabel#body {{ color: {t['fg2']}; }}
-QLabel#bartitle {{ font-size: 20px; font-weight: 600; }}
-QLabel#headline, QLabel#stateL {{ font-size: 30px; font-weight: 600; }}
-QLabel#stateS {{ font-size: 13px; font-weight: 600; }}
-QLabel#result {{ font-size: 22px; font-weight: 600; }}
-QLabel#verdict {{ font-size: 26px; font-weight: 600; }}
-QLabel#num {{ font-size: 24px; }}
-QLabel#numL {{ font-size: 44px; }}
-QLabel#numXL {{ font-size: 76px; }}
+QLabel#bartitle {{ font-size: 16px; font-weight: 600; }}
+QLabel#headline, QLabel#stateL {{ font-size: 22px; font-weight: 600; }}
+QLabel#stateS {{ font-size: 12px; font-weight: 600; }}
+QLabel#result {{ font-size: 18px; font-weight: 600; }}
+QLabel#verdict {{ font-size: 20px; font-weight: 600; }}
+QLabel#num {{ font-size: 20px; }}
+QLabel#numL {{ font-size: 34px; }}
+QLabel#numXL {{ font-size: 56px; }}
 QFrame#div {{ background: {t['line']}; max-height: 1px; min-height: 1px; }}
 QFrame#vdiv {{ background: {t['line']}; max-width: 1px; min-width: 1px; }}
-QFrame#tile {{ background: {t['chrome']}; border: 1px solid {t['line']}; border-radius: 14px; }}
-QFrame#notebox {{ background: {t['chrome']}; border-radius: 14px; }}
+QFrame#tile {{ background: {t['chrome']}; border: 1px solid {t['line']}; border-radius: 10px; }}
+QFrame#notebox {{ background: {t['chrome']}; border-radius: 10px; }}
 QFrame#checkrow {{ border: none; border-bottom: 1px solid {t['line']}; }}
-QFrame#segs {{ background: {t['chrome']}; border: 1px solid {t['line']}; border-radius: 14px; }}
+QFrame#segs {{ background: {t['chrome']}; border: 1px solid {t['line']}; border-radius: 10px; }}
 QFrame#pop {{ background: {t['chrome']}; border: none; }}
-QFrame#float {{ background: {t['chrome']}; border: 1px solid {t['line']}; border-radius: 16px; }}
+QFrame#float {{ background: {t['chrome']}; border: 1px solid {t['line']}; border-radius: 10px; }}
 
-QPushButton {{ background: transparent; border: 1px solid {t['edge']}; border-radius: 12px; padding: 0 16px; min-height: 38px;
+QPushButton {{ background: transparent; border: 1px solid {t['edge']}; border-radius: 9px; padding: 0 12px; min-height: 28px;
               font-weight: 500; }}
 QPushButton:hover, QPushButton:checked {{ background: {t['raised']}; }}
 QPushButton:pressed {{ background: {down_bg}; }}
 QPushButton:disabled {{ color: {t['fg4']}; border-color: {t['line']}; background: transparent; }}
-QPushButton:focus {{ border: 2px solid {t['acc_line']}; padding: 0 15px; min-height: 36px; }}
-QPushButton[large="true"] {{ border-radius: 16px; padding: 0 24px; min-height: 50px; font-size: 17px; }}
-QPushButton[large="true"]:focus {{ padding: 0 23px; min-height: 48px; }}
+QPushButton:focus {{ border: 2px solid {t['acc_line']}; padding: 0 11px; min-height: 26px; }}
+QPushButton[large="true"] {{ border-radius: 10px; padding: 0 16px; min-height: 34px; font-size: 15px; }}
+QPushButton[large="true"]:focus {{ padding: 0 15px; min-height: 32px; }}
 QPushButton#primary {{ background: {t['acc_fill']}; color: {t['on_acc']}; border-color: {t['acc_fill']}; font-weight: 600; }}
 QPushButton#primary:hover {{ background: {hover_fill}; }}
 QPushButton#primary:pressed {{ background: {down_fill}; }}
@@ -149,20 +149,20 @@ QPushButton#quiet:disabled {{ color: {t['fg4']}; }}
 QPushButton#danger {{ color: {t['bad']}; }}
 QPushButton#danger:focus {{ border-color: {t['acc_line']}; }}
 QPushButton#danger:disabled {{ color: {t['fg4']}; }}
-QPushButton#step, QPushButton#step:focus {{ background: transparent; border: none; padding: 0; min-height: 76px; }}
+QPushButton#step, QPushButton#step:focus {{ background: transparent; border: none; padding: 0; min-height: 50px; }}
 QPushButton#disc {{ border: 2px solid transparent; border-bottom: 1px solid {t['line']}; border-radius: 0; padding: 0;
-                   min-height: 48px; }}
+                   min-height: 36px; }}
 QPushButton#disc:hover, QPushButton#disc:checked {{ background: transparent; }}
 QPushButton#disc:hover, QPushButton#disc:checked:hover {{ background: {t['chrome']}; }}
 QPushButton#disc:pressed {{ background: {t['raised']}; }}
-QPushButton#disc:focus {{ border: 2px solid {t['acc_line']}; border-radius: 9px; padding: 0; min-height: 47px; }}
-QPushButton#mt, QPushButton#tab {{ background: transparent; border: 2px solid transparent; border-radius: 10px; padding: 0 11px;
-                                  min-height: 30px; color: {t['fg3']}; font-size: 14px; }}
+QPushButton#disc:focus {{ border: 2px solid {t['acc_line']}; border-radius: 9px; padding: 0; min-height: 35px; }}
+QPushButton#mt, QPushButton#tab {{ background: transparent; border: 2px solid transparent; border-radius: 8px; padding: 0 8px;
+                                  min-height: 22px; color: {t['fg3']}; font-size: 13px; }}
 QPushButton#mt:hover, QPushButton#tab:hover {{ color: {t['fg']}; }}
 QPushButton#mt:checked, QPushButton#tab:checked {{ color: {t['fg']}; background: {t['raised']}; }}
 QPushButton#mt:pressed, QPushButton#tab:pressed {{ background: {down_bg}; }}
 QPushButton#mt:disabled, QPushButton#tab:disabled {{ color: {t['fg4']}; }}
-QPushButton#mt:focus, QPushButton#tab:focus {{ border-color: {t['acc_line']}; padding: 0 11px; min-height: 30px; }}
+QPushButton#mt:focus, QPushButton#tab:focus {{ border-color: {t['acc_line']}; padding: 0 8px; min-height: 22px; }}
 QPushButton#ib, QPushButton#legend, QPushButton#fb {{ background: transparent; border: 2px solid transparent; border-radius: 9px;
                                                      min-height: 0; padding: 2px; }}
 QPushButton#ib:hover, QPushButton#legend:hover, QPushButton#fb:hover {{ background: {t['raised']}; }}
@@ -170,15 +170,15 @@ QPushButton#ib:focus, QPushButton#legend:focus, QPushButton#fb:focus {{ border-c
                                                                       padding: 2px; }}
 QPushButton#ib:pressed, QPushButton#legend:pressed, QPushButton#fb:pressed {{ background: {down_bg}; }}
 QPushButton#ib:disabled, QPushButton#legend:disabled {{ background: transparent; color: {t['fg4']}; }}
-QPushButton#legend, QPushButton#fb {{ padding: 2px 8px; text-align: left; font-size: 13px; color: {t['fg2']}; }}
+QPushButton#legend, QPushButton#fb {{ padding: 2px 8px; text-align: left; font-size: 12px; color: {t['fg2']}; }}
 QPushButton#legend:focus, QPushButton#fb:focus {{ padding: 2px 8px; }}
 QPushButton#fb:disabled {{ color: {t['fg4']}; }}
 QPushButton#fb[rec="true"] {{ color: {t['rec']}; }}
 QPushButton#themeswitch, QPushButton#themeswitch:focus {{ background: transparent; border: none; padding: 0; min-height: 0; }}
 
-QCheckBox {{ color: {t['fg']}; spacing: 9px; }}
+QCheckBox {{ color: {t['fg']}; spacing: 8px; }}
 QCheckBox:disabled {{ color: {t['fg4']}; }}
-QCheckBox::indicator {{ width: 16px; height: 16px; border: 2px solid {t['edge']}; border-radius: 6px; background: {t['void']}; }}
+QCheckBox::indicator {{ width: 13px; height: 13px; border: 2px solid {t['edge']}; border-radius: 6px; background: {t['void']}; }}
 QCheckBox::indicator:hover {{ border-color: {t['fg3']}; }}
 QCheckBox::indicator:pressed {{ background: {t['raised']}; }}
 QCheckBox::indicator:checked:pressed {{ background: {down_fill}; }}
@@ -188,9 +188,9 @@ QCheckBox::indicator:disabled {{ background: transparent; border-color: {t['line
 QCheckBox::indicator:checked:disabled {{ background: {t['fg4']}; border-color: {t['fg4']}; }}
 
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {t['void']}; color: {t['fg']}; border: 1px solid {t['edge']};
-    border-radius: 12px; padding: 0 12px; min-height: 38px; }}
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 2px solid {t['acc_line']}; padding: 0 11px;
-    min-height: 36px; }}
+    border-radius: 9px; padding: 0 10px; min-height: 28px; }}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 2px solid {t['acc_line']}; padding: 0 9px;
+    min-height: 26px; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {t['fg4']}; border-color: {t['line']}; }}
 QLineEdit:hover:!focus, QComboBox:hover:!focus, QSpinBox:hover:!focus, QDoubleSpinBox:hover:!focus {{ border-color: {t['fg3']}; }}
 QComboBox:on {{ background: {t['raised']}; }}
@@ -210,27 +210,27 @@ QComboBox::drop-down {{ border: none; width: 26px; }}
 QComboBox::down-arrow {{ image: url({down}); width: 14px; height: 14px; }}
 QComboBox QAbstractItemView {{ background: {t['chrome']}; color: {t['fg']}; border: 1px solid {t['edge']}; padding: 4px;
     selection-background-color: {t['raised']}; selection-color: {t['fg']}; outline: none; }}
-QPlainTextEdit {{ background: {t['void']}; color: {t['fg2']}; border: 1px solid {t['line']}; border-radius: 12px; padding: 4px;
+QPlainTextEdit {{ background: {t['void']}; color: {t['fg2']}; border: 1px solid {t['line']}; border-radius: 9px; padding: 4px;
                  font-family: '{MONO}'; font-size: 12px; }}
 QPlainTextEdit:focus {{ border: 2px solid {t['acc_line']}; padding: 3px; }}
 
-QListWidget, QTreeWidget {{ background: transparent; border: 2px solid transparent; border-radius: 14px; outline: none; }}
+QListWidget, QTreeWidget {{ background: transparent; border: 2px solid transparent; border-radius: 10px; outline: none; }}
 QListWidget:focus, QTreeWidget:focus {{ border-color: {t['acc_line']}; }}
-QListWidget::item {{ border-radius: 12px; }}
+QListWidget::item {{ border-radius: 9px; }}
 QListWidget::item:selected {{ background: {t['raised']}; color: {t['fg']}; }}
 QListWidget::item:hover:!selected {{ background: {t['chrome']}; }}
-QTreeWidget, QTreeWidget::item {{ font-size: 13px; }}
+QTreeWidget, QTreeWidget::item {{ font-size: 12px; }}
 QTreeWidget::item {{ padding: 4px 0; }}
 QTreeWidget::item:selected {{ background: {t['raised']}; color: {t['fg']}; }}
 QHeaderView {{ background: transparent; }}
 QHeaderView::section {{ background: transparent; color: {t['fg3']}; border: none; border-bottom: 1px solid {t['line']};
                        font-size: 12px; padding: 4px 2px; }}
 
-QMenu {{ background: {t['chrome']}; border: 1px solid {t['edge']}; border-radius: 14px; padding: 6px; }}
-QMenu::item {{ padding: 8px 28px 8px 12px; border-radius: 9px; color: {t['fg']}; }}
+QMenu {{ background: {t['chrome']}; border: 1px solid {t['edge']}; border-radius: 10px; padding: 4px; }}
+QMenu::item {{ padding: 5px 24px 5px 10px; border-radius: 9px; color: {t['fg']}; }}
 QMenu::item:selected {{ background: {t['raised']}; }}
 QMenu::item:pressed {{ background: {down_bg}; }}
-QMenu::item:disabled {{ color: {t['fg3']}; font-size: 13px; }}
+QMenu::item:disabled {{ color: {t['fg3']}; font-size: 12px; }}
 QMenu::separator {{ height: 1px; background: {t['line']}; margin: 5px 6px; }}
 QMenu::icon {{ padding-left: 8px; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
@@ -248,11 +248,11 @@ QSlider::handle:horizontal:focus {{ border-color: {t['acc_line']}; }}
 QSlider::handle:horizontal:disabled {{ background: {t['fg4']}; border-color: {t['fg4']}; }}
 QProgressBar {{ background: {t['raised']}; border: none; border-radius: 2px; }}
 QProgressBar::chunk {{ background: {t['acc_fill']}; border-radius: 2px; }}
-QRadioButton#choice {{ border: 1px solid {t['edge']}; border-radius: 14px; padding: 12px 8px; spacing: 9px; color: {t['fg']}; }}
+QRadioButton#choice {{ border: 1px solid {t['edge']}; border-radius: 10px; padding: 8px 8px; spacing: 8px; color: {t['fg']}; }}
 QRadioButton#choice:hover {{ background: {t['chrome']}; }}
 QRadioButton#choice:pressed {{ background: {t['raised']}; }}
-QRadioButton#choice:checked {{ border: 2px solid {t['fg3']}; padding: 11px 7px; }}
-QRadioButton#choice:focus {{ border: 2px solid {t['acc_line']}; padding: 11px 7px; }}
+QRadioButton#choice:checked {{ border: 2px solid {t['fg3']}; padding: 7px 7px; }}
+QRadioButton#choice:focus {{ border: 2px solid {t['acc_line']}; padding: 7px 7px; }}
 QRadioButton#choice:disabled {{ color: {t['fg4']}; border-color: {t['line']}; }}
 QRadioButton#choice::indicator {{ width: 14px; height: 14px; border: 2px solid {t['edge']}; border-radius: 9px;
                                 background: {t['void']}; subcontrol-position: left top; }}  /* by the first line */

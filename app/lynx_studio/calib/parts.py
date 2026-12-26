@@ -10,7 +10,7 @@ from ..fonts import SANS
 from ..theme import T, to_rgb
 from ..widgets import L, V, scrolled
 
-SIDE_WIDE, SIDE_NARROW = 380, 340  # the pane, the second under a 1400 px window
+SIDE_WIDE, SIDE_NARROW = 320, 300  # the pane, the second under a 1400 px window
 
 
 def pane():
@@ -58,7 +58,7 @@ class ViewFrame(QFrame):
         super().__init__()
         self.view = view
         self.setObjectName('viewframe')
-        self.setStyleSheet(f"QFrame#viewframe {{ border: 1px solid {T['line']}; border-radius: 14px; }}")
+        self.setStyleSheet(f"QFrame#viewframe {{ border: 1px solid {T['line']}; border-radius: 10px; }}")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
         lay.addWidget(view)
@@ -68,14 +68,14 @@ class ViewFrame(QFrame):
         self.title, self.sub, self.message = QLabel(title, view), QLabel(view), L('', 'muted', wrap=True)
         self.message.setParent(view)
         self.message.setAlignment(Qt.AlignCenter)
-        self.title.setStyleSheet(f'font-size: 17px; font-weight: 600; {chip}')
-        self.sub.setStyleSheet(f"font-size: 13px; color: {T['fg3']}; {chip}")
+        self.title.setStyleSheet(f'font-size: 15px; font-weight: 600; {chip}')
+        self.sub.setStyleSheet(f"font-size: 12px; color: {T['fg3']}; {chip}")
         self.legend = None
         if legend:
             dot = lambda key, name: f"<span style='color:rgb{tuple(view.colors[key])}'>●</span>&nbsp;{name}"
             self.legend = QLabel(f"{dot('hes', 'Hesai')}&nbsp;&nbsp;&nbsp;{dot('liv', 'Livox')}", view)
-            self.legend.setStyleSheet(f"background: {T['chrome']}; border: 1px solid {T['line']}; border-radius: 12px; "
-                                      'font-size: 13px; padding: 7px 12px;')
+            self.legend.setStyleSheet(f"background: {T['chrome']}; border: 1px solid {T['line']}; border-radius: 10px; "
+                                      'font-size: 12px; padding: 5px 10px;')
         view.installEventFilter(self)
         self.set('', '')
 
@@ -138,8 +138,8 @@ class CamImage(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         W, H = self.width(), self.height()
         p.setPen(QColor(T['line']))
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 14, 14)
-        p.setFont(_font(13))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 10, 10)
+        p.setFont(_font(12))
         if self.img is None:
             p.setPen(QColor(T['fg3']))
             p.drawText(QRectF(24, 8, W - 48, H - 16), Qt.AlignCenter | Qt.TextWordWrap, self.text)
@@ -189,7 +189,7 @@ class CoverageView(QWidget):
                 np.zeros((1, 3), int) if self.cov is None else self.cov['dist'][None],
                 empty if self.cov is None else self.cov['image'])
         x = 0
-        p.setFont(_font(13))
+        p.setFont(_font(12))
         for title, m in zip(self.TITLES, maps):
             p.setPen(QColor(T['fg3']))
             p.drawText(QRectF(x, 0, 260, 18), Qt.AlignLeft | Qt.AlignVCenter, title)

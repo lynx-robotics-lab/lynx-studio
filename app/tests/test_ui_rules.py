@@ -39,8 +39,8 @@ CODES = {  # strings the app reads, compares or turns into words, never shown as
 CAPS = re.compile(r'(?<![A-Za-z0-9_])[A-Z]{4,}(?![A-Za-z0-9_])')
 HEX = re.compile(r'#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9A-Za-z_])')
 DASH = re.compile('[\u2014\u00b7]| (\u2013|--?) ')  # em dash, middle dot, a spaced dash (1\u20133 m is a range)
-RADII = {0, 2, 3, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16}  # docs/ui-guide.md, "Type and shape"
-PIXELS = {12, 13, 14, 15, 16, 17, 20, 22, 24, 26, 30, 44, 76}
+RADII = {0, 2, 3, 4, 5, 6, 8, 9, 10}  # docs/ui-guide.md, "Type and shape"
+PIXELS = {12, 13, 14, 15, 16, 18, 20, 22, 34, 56}
 # painted text in point sizes, file by file: what is there today. Add none: give a label a theme role instead.
 POINTS = {'viewport.py': [8, 8, 8, 8, 9, 22, 28, 28], 'orient.py': [8], 'live/camera.py': [9, 9, 10],
           'live/cameras.py': [9], 'live/imu.py': [9], 'replay/imu_strip.py': [9]}

@@ -389,7 +389,7 @@ class LiveScreen(QWidget):
         bad = QLabel()
         bad.setPixmap(icon('x', T['bad'], 16).pixmap(16, 16))
         self.alert_box = QWidget()
-        self.alert_box.setLayout(H(bad, self.alert, spacing=10, margins=(24, 8, 24, 0)))
+        self.alert_box.setLayout(H(bad, self.alert, spacing=10, margins=(16, 6, 16, 0)))
         self.alert_box.layout().setStretch(1, 1)
         self.alert_box.hide()
         self.build_bar()
@@ -433,7 +433,7 @@ class LiveScreen(QWidget):
         self.place_floating()
 
     def resizeEvent(self, e):
-        self.side.setFixedWidth(340 if self.width() < 1400 else 380)  # the screen is as wide as the window
+        self.side.setFixedWidth(300 if self.width() < 1400 else 330)  # the screen is as wide as the window
         super().resizeEvent(e)
 
     def eventFilter(self, obj, e):
@@ -660,12 +660,12 @@ class LiveScreen(QWidget):
         self.name = QLineEdit(getattr(self.win, 'live_name', 'session'))
         self.name.setPlaceholderText('Name this recording')
         self.name.setAccessibleName('Recording name')
-        self.name.setFixedSize(240, 52)
+        self.name.setFixedSize(200, 36)
         self.name.textChanged.connect(self.name_changed)
         self.name.setToolTip("Recording name: the recording's folder is named after it")
         self.rec = btn('  Record', 'rec', large=True)
-        self.rec.setIconSize(QSize(16, 16))
-        self.rec.setFixedWidth(210)  # Record and Stop and save fill the same place
+        self.rec.setIconSize(QSize(14, 14))
+        self.rec.setFixedWidth(160)  # Record and Stop and save fill the same place
         self.rec.clicked.connect(lambda: self.toggle_record())
         bar.add(self.sensors_btn, self.options_btn, self.name, self.rec)
 

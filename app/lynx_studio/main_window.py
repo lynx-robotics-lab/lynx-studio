@@ -117,13 +117,13 @@ class MainWindow(QMainWindow):
 
         hd = QWidget()
         hd.setObjectName('header')
-        hd.setFixedHeight(52)
+        hd.setFixedHeight(42)
         mark = QLabel()
-        mark.setPixmap(brand_pixmap(26))
+        mark.setPixmap(brand_pixmap(22))
         modes = self.theme_switch = ThemeSwitch(mode, self.set_theme)
-        gear = self.gear = ibtn('settings', 'Settings', 20, T['fg3'])
-        gear.setIconSize(QSize(20, 20))
-        gear.setFixedSize(40, 40)
+        gear = self.gear = ibtn('settings', 'Settings', 18, T['fg3'])
+        gear.setIconSize(QSize(18, 18))
+        gear.setFixedSize(30, 30)
         gear.setAccessibleName('Settings')
         gear.setFocusPolicy(Qt.TabFocus)
         gear.clicked.connect(lambda: self.settings_menu(gear))
@@ -134,7 +134,7 @@ class MainWindow(QMainWindow):
         self.disk = tabular(L('', 'muted'))
         self.refresh_disk()
         hd.setLayout(H(mark, L('Lynx Studio', 'word'), None, self.status, QWidget(), H(self.disk_icon, self.disk, spacing=8),
-                       modes, gear, spacing=12, margins=(24, 0, 24, 0)))
+                       modes, gear, spacing=12, margins=(16, 0, 16, 0)))
         outer.addWidget(hd)
 
         # not shown, but the one place their rules live: the menu and Ctrl+R act through them, screens fill in `rates`
@@ -155,7 +155,7 @@ class MainWindow(QMainWindow):
         self.group = self.steps.group
         for n, (i, _) in enumerate(STEPS, 1):
             self.group.button(i).setToolTip(f'Ctrl+{n}')
-        outer.addLayout(V(self.steps, margins=(24, 0, 24, 12)))
+        outer.addLayout(V(self.steps, margins=(16, 0, 16, 8)))
         self.stack = QStackedWidget()
         for _, make in TABS:
             self.stack.addWidget(make(self))
