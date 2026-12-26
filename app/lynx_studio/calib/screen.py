@@ -655,7 +655,8 @@ class CalibScreen(QWidget):
             self.run_btn.setText('Run again')
             set_role(self.run_btn, 'quiet')
             title = 'In use now' if st.unlisted else 'Use the new alignment?'
-            sub = st.msg[0] if st.msg[1] == 'warn' else 'Nothing changes until you accept.'
+            sub = (f"It couldn't be added to Earlier calibrations: {st.unlisted}" if st.unlisted else
+                   st.msg[0] if st.msg[1] == 'warn' else 'Nothing changes until you accept.')
         else:
             self.run_btn.setText('Start calibration')
             set_role(self.run_btn, 'primary', 'scan-line')
