@@ -922,8 +922,14 @@ def growing(mini_session, folder):
 
 
 def finish(mini_session, folder):
-    """The same folder once rigd has written everything out."""
-    shutil.copytree(mini_session, folder, dirs_exist_ok=True)
+    """The same folder once rigd has written everything out. The streams grow at their end, as rigd writes them: copying
+    over a file the player has mapped empties it for a moment, and reading it then is a bus error."""
+    for src in mini_session.iterdir():
+        if src.suffix in ('.rpk', '.idx'):
+            with open(folder / src.name, 'ab') as f:
+                f.write(src.read_bytes()[f.tell():])
+        elif src.is_file():
+            shutil.copy2(src, folder / src.name)
     meta = json.loads((folder / 'session.json').read_text())
     (folder / 'session.json').write_text(json.dumps({**meta, 'stop_reason': 'user'}))
 
