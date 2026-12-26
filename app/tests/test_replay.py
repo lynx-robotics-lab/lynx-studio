@@ -748,6 +748,20 @@ def test_search_and_an_empty_folder_say_so(qapp, win, tmp_path):
     assert lib.empty.text().startswith('No recordings found in this folder.')
 
 
+def test_search_takes_spaces_underscores_and_the_folder_name(qapp, win, mini_session, tmp_path):
+    folder = '2026-12-05_09-17-25_lab_loop'
+    copy_of(mini_session, tmp_path / 'root' / folder, name='lab_loop')
+    lib = screen(win).library
+    lib.rescan(str(tmp_path / 'root'))
+    wait_until(qapp, lambda: lib.list.count() == 1 and lib.rows[0]['name'] == 'lab loop')
+    for text in ('lab loop', 'lab_loop', ' LAB_Loop ', folder, '09-17-25_lab', 'loop'):
+        lib.search.setText(text)
+        assert not lib.list.item(0).isHidden() and lib.empty.isHidden(), text
+    for text in ('lab-loop', 'labloop', 'loop lab'):
+        lib.search.setText(text)
+        assert lib.list.item(0).isHidden() and not lib.empty.isHidden(), text
+
+
 def test_choose_folder_and_enter_on_a_row(qapp, win, mini_session, tmp_path, monkeypatch):
     lib, pl = screen(win).library, win.replay_player
     wait_until(qapp, lambda: lib.list.count() == 1)
@@ -923,7 +937,9 @@ def test_a_recording_that_ended_in_an_error_is_not_passed_on(qapp, win, mini_ses
     open_session(qapp, win, copy_of(mini_session, tmp_path / 'err', stop_reason='error', notes=''))
     assert bar(sc)[1] == "This recording didn't end cleanly. Check it before you use it."
     open_session(qapp, win, copy_of(mini_session, tmp_path / 'full', stop_reason='disk_full'))
-    assert bar(sc)[1] == 'Next, open it in Lynx Forge to make a map.'
+    assert bar(sc)[1] == 'It stopped early: the disk was full. Next, open it in Lynx Forge to make a map.'
+    open_session(qapp, win, copy_of(mini_session, tmp_path / 'lost', stop_reason='disk_full', notes='write failed: no space'))
+    assert bar(sc)[1] == 'Writing this recording failed. Check it before you use it.'  # that one is not complete
 
 
 @pytest.mark.parametrize('playing', [False, True])

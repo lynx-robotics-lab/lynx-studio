@@ -19,6 +19,7 @@ from .player import ptp_band, submit
 STREAM_LABELS = {'hesai': 'Hesai', 'livox_points': 'Livox', 'livox_imu': 'IMU'}
 SYNCED = ('ptp_synced', 'ptp_locked')
 CLEAN_STOPS = ('user', 'duration', 'disk_full')  # rigd's own stops; disk_full is its free-space guard
+STOPPED_EARLY = {'disk_full': 'the disk was full'}  # clean stops the user did not ask for: complete up to there, and said
 WRITE_FAILED = ('write failed', 'setup failed')  # how rigd's notes begin when it could not write the recording
 NB = '\u00a0'
 # per `sync_badge` code: (state, what the code proves, in words). The sync states are each sensor's last, so nothing
@@ -305,9 +306,10 @@ class Library(QWidget):
         self._ring()
 
     def filter(self, text):
-        query = text.strip().lower()
+        plain = lambda words: words.lower().replace('_', ' ')  # the list shows an underscore as a space
+        query = plain(text.strip())
         for i, r in enumerate(self.rows):
-            self.list.item(i).setHidden(bool(query) and query not in r['name'].lower())
+            self.list.item(i).setHidden(bool(query) and not any(query in plain(x) for x in (r['name'], Path(r['path']).name)))
         none = all(self.list.item(i).isHidden() for i in range(self.list.count()))
         self.empty.setText('' if not none else 'Looking for recordings…' if not self.ready else
                            f'No recording matches \u201c{escape(text.strip(), quote=False)}\u201d.' if self.rows else

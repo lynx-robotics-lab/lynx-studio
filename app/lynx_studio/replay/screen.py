@@ -18,7 +18,7 @@ from ..viewport import VERTEX, pack
 from ..widgets import H, L, V, div, popup_menu, segments
 from .camera import ReplayCamera
 from .imu_strip import ImuStrip
-from .library import WRITE_FAILED, Library, clock, friendly_name, session_saved, sync_badge
+from .library import STOPPED_EARLY, WRITE_FAILED, Library, clock, friendly_name, session_saved, sync_badge
 from .player import HESAI, IMU_HALF_NS, LIVOX, Player
 from .timeline import Timeline
 from .transport import Transport
@@ -373,6 +373,8 @@ class ReplayScreen(QWidget):
                 sub = 'It has no frames to play.'
             else:
                 sub = 'Next, open it in Lynx Forge to make a map.'
+                if why := STOPPED_EARLY.get(meta.get('stop_reason')):
+                    sub = f'It stopped early: {why}. {sub}'
         elif pl.error:
             title, sub = friendly_name(pl.error[0]), "This recording couldn't be opened."
         else:
