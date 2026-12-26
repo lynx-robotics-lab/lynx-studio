@@ -204,7 +204,7 @@ Steps: Connect, Sync, Calibrate, Record, Review (Ctrl+1 to Ctrl+5). Settings is 
 | Sync | `sync/screen.py` | the fix or command for what is wrong; else Continue to Calibrate |
 | Calibrate | `calib/screen.py` (Lidars), `camera_page.py` (Camera, board), `scene_page.py` (Camera, depth) | the next move: Start calibration, Capture, Solve, Use the new one, Use it |
 | Record | `live/screen.py` | Record, then Stop and save |
-| Review | `replay/screen.py` | Record another |
+| Review | `replay/screen.py` | Record another; Go to Record when no recording is open |
 
 Two screens show two filled buttons, both on purpose. Record with the sensors stopped has "Start sensors" beside the red "Record" (Record starts the sensors too). Review has its Play button filled beside "Record another".
 
@@ -239,14 +239,20 @@ class NotesScreen(QWidget):
         self.win, self.head, self.actions = win, HeadLine(), ActionBar()
         self.done_b = btn('Done', 'primary', large=True)
         self.actions.add(self.done_b)
-        self.setLayout(V(self.head, None, self.actions, spacing=0, margins=(0, 0, 0, 0)))
+        self.setLayout(V(V(self.head, margins=(24, 8, 24, 0)), None, self.actions, spacing=0, margins=(0, 0, 0, 0)))
 
     def showEvent(self, e):
         super().showEvent(e)
         self.head.set('none', 'No notes yet', 'Write the first one.')
         self.actions.set_text('Notes', 'Kept with the settings.')
 ```
-Then add it to `TABS`, give a new step its `(index, name)` in `STEPS`, and work out its tile's state and line in `progress.py` (cheap reads only: `refresh_steps` runs every second). A theme change builds every screen again, so anything to keep lives on the window (`rigd`, `tap`, `replay_player`, `calib_state`) or in `settings`. Then add tests.
+Then:
+1. Add it to `TABS` and give the new step its `(index, name)` in `STEPS`.
+2. Write what its tile says in `progress.py`, a function returning `(state, line)` with the state `todo`, `done`, `warn` or `live`, such as `def notes(): return 'todo', 'No notes yet'` (cheap reads only).
+3. Add `(index, progress.notes())` to the list in `refresh_steps` (`main_window.py`, run every second). The list is written out there: a step missing from it has an empty tile.
+4. The step keys follow `STEPS`, and Design takes the one after them: change the "Ctrl+6" written in its tooltip and menu item (`main_window.py`).
+
+A theme change builds every screen again, so anything to keep lives on the window (`rigd`, `tap`, `replay_player`, `calib_state`) or in `settings`. Then add tests.
 
 A new feature inside a step usually needs no screen: a row, a disclosure or a menu item is enough.
 
@@ -256,7 +262,7 @@ One test file per process, from `app/`, under a virtual X display (the offscreen
 xvfb-run -a -s "-screen 0 1700x1100x24" env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
     .venv/bin/python -m pytest -q tests/test_ui_rules.py
 ```
-`tests/test_ui_rules.py` checks token contrast, hex colours outside `theme.py`, `brand.py` and `pointstyle.py`, sizes and corners, unnamed buttons and fields, ALL-CAPS words, dashes in visible text, one filled button per screen state and this guide's colour table; each failure says what to do.
+`tests/test_ui_rules.py` checks token contrast, colours spelled out (hex, `rgb()`, `QColor`) outside `theme.py`, `brand.py` and `pointstyle.py`, sizes and corners, unnamed buttons and fields, ALL-CAPS words, dashes in visible text, one filled button per screen state (red counts as filled) and this guide's colour table, the screens in both themes; each failure says what to do.
 
 ```bash
 xvfb-run -a -s "-screen 0 1700x1100x24" env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
@@ -264,6 +270,8 @@ xvfb-run -a -s "-screen 0 1700x1100x24" env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOF
 .venv/bin/python ../tools/screenshots.py --help     # --size, --theme, --steps
 ```
 It takes the five steps in both themes, with simulated sensors and temporary settings, and only reads the recording.
+
+Opening a recording rebuilds missing or stale `.idx` files and writes them into its folder. This holds for anything that opens a recording for tests or pictures: open a folder of your own with a link to each file (as `mirror` in `tools/screenshots.py` does), or a copy, never the recording itself.
 
 ## Logos
 The lab's lynx, coloured like the point clouds. Studio: graphite tile with the red record dot. Forge: teal tile with the route line. Don't recolour or stretch them, or put one app's badge on the other. Use at 16 px or larger.

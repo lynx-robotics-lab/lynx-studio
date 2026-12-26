@@ -30,7 +30,7 @@ It replaces hand-run ROS scripts with one app that owns the whole rig. Clock syn
 - **Typical session:**
   1. Open the app; it starts `ptp4l`.
   2. Check Connect and Sync.
-  3. Look at the fused cloud and the cameras on Record.
+  3. Look at the cloud of both lidars and the cameras on Record.
   4. Record with a name.
   5. Inspect it on Review.
 - **Calibration:** done occasionally, at the rig, against real scene features (the URC lander mock, the ChArUco board).
@@ -41,7 +41,7 @@ It replaces hand-run ROS scripts with one app that owns the whole rig. Clock syn
   - **Connect:** every sensor, its status and settings.
   - **Sync:** PTP, offsets, checks with Fix.
   - **Calibrate:** lidar to lidar, camera to lidar with a board, camera to lidar with depth.
-  - **Record:** the fused lidar view, cameras, ZED points in 3D, IMU, the Record bar.
+  - **Record:** the view of both lidars, cameras, ZED points in 3D, IMU, the Record bar.
   - **Review:** library, timeline, stepping.
 - **Anti-goals**, which count as failures even if everything else works:
   - losing or silently corrupting data;

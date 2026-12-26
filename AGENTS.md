@@ -21,4 +21,4 @@ xvfb-run -a -s "-screen 0 1700x1100x24" env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOF
 - **Sensors and their network:** no lidar, camera or serial port; nothing to 192.168.1.x. The tests replay a generated capture and fail on such traffic; do the same in a script (`tools/screenshots.py` shows how).
 - **The clock and the system:** no `ptp4l`, `pkexec` or `sudo`. With `LYNX_TESTING=1` the app never runs the installed root helper.
 - **Real settings:** point `XDG_CONFIG_HOME` and `XDG_RUNTIME_DIR` at temporary folders, never `~/.config/lynx-studio`.
-- **Recordings:** read only. Copy one before you try anything that could write into it.
+- **Recordings:** read only. Opening one rebuilds missing or stale `.idx` files inside it, so copy it, or link its files into a folder of your own (`mirror` in `tools/screenshots.py`), before you open it.

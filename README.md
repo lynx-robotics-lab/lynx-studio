@@ -4,7 +4,7 @@
 
 <h1 align="center">Lynx Studio</h1>
 
-Lynx Studio is a Linux desktop app for recording raw, time-synced data from a multi-sensor lidar rig, for later SLAM and odometry work. It records a **Hesai Pandar40P** and a **Livox Mid-360** (with its built-in IMU) at full rate, with the PC acting as the PTP master for both lidars. The app is five steps in the order of the work: **Connect**, **Sync**, **Calibrate**, **Record** and **Review**. You get a live fused point-cloud view, a replay viewer for finished recordings, Livox-to-Hesai self-calibration, and a Sync step that says whether the clocks are locked and fixes the network and PTP setup for you. The recorder runs as its own process, so a recording keeps going if the window is closed or crashes. Its Design window plans a rig before it is built: where each sensor goes on the vehicle, what it sees and where the blind spots are. Until version 0.4.8 the app was called **Lynx Recorder**; `sudo apt upgrade` moves an existing install over, settings included.
+Lynx Studio is a Linux desktop app for recording raw, time-synced data from a multi-sensor lidar rig, for later SLAM and odometry work. It records a **Hesai Pandar40P** and a **Livox Mid-360** (with its built-in IMU) at full rate, with the PC acting as the PTP master for both lidars. The app is five steps in the order of the work: **Connect**, **Sync**, **Calibrate**, **Record** and **Review**. You get a live point-cloud view of both lidars together, a replay viewer for finished recordings, Livox-to-Hesai self-calibration, and a Sync step that says whether the clocks are locked and fixes the network and PTP setup for you. The recorder runs as its own process, so a recording keeps going if the window is closed or crashes. Its Design window plans a rig before it is built: where each sensor goes on the vehicle, what it sees and where the blind spots are. Until version 0.4.8 the app was called **Lynx Recorder**; `sudo apt upgrade` moves an existing install over, settings included.
 
 <p align="center">
   <a href="docs/video/lynx-recorder.mp4"><img src="docs/video/lynx-recorder-teaser.gif" alt="The recorder in 35 seconds, filmed before the rename (click for the full video)" width="100%"></a>
@@ -16,9 +16,9 @@ Lynx Studio is a Linux desktop app for recording raw, time-synced data from a mu
 - **Connect:** one row per sensor saying what it is doing, with its address and figures under Details, and Start / Stop sensors.
 - **Sync:** PTP master clock, the Hesai's offset over the last five minutes, and a list of checks (lidar clocks, frame timing, network, buffers). A check the app can fix has a **Fix** button (network address, receive buffer, shared clock) that runs through a small root helper with no password prompt; other problems show the command.
 - **Calibrate:** Livox-to-Hesai and camera-to-lidar (ChArUco board or ZED depth). Nothing changes until you use the result, and earlier calibrations are listed.
-- **Record:** fused point cloud, camera and IMU views, a status card that says whether data is arriving, and per-sensor rate, packets per second, PTP offset and lost packets under Options. **Record**, then **Stop and save**, with a recording name.
+- **Record:** the point cloud of both lidars, camera and IMU views, a status card that says whether data is arriving, and per-sensor rate, packets per second, PTP offset and lost packets under Options. **Record**, then **Stop and save**, with a recording name.
 - **Raw, lossless recordings:** the packets as they arrived, each stamped with the host receive time, the sensor's own time and a per-packet sync flag. A crash loses at most the last 0.5 s.
-- **Review:** recording library, 3D viewer (fused, Hesai or Livox), timeline with dropouts and PTP state, stepping, playback and the motion strip.
+- **Review:** recording library, 3D viewer (both lidars, Hesai or Livox), timeline with dropouts and PTP state, stepping, playback and the motion strip.
 - **rviz2-style display options** on every viewport: colour by sensor, intensity, axis or height, gradients, range, point size and decay time.
 - **Design** (its own window, from Settings, **Design a sensor rig…**, or Ctrl+6, or `lynx-studio --design`): plan a sensor rig on a vehicle. The vehicle and its sensors in four views (top, front, left, 3D); move a sensor with arrows, by dragging it across the bodywork, or by typing its pose; the blind area around the vehicle at object heights of 0.15 to 1.75 m, the car's shadow per lidar, stereo-valid depth, and a look through each camera. Undo / redo, designs saved as `.lynxrig` files, poses exported as JSON, pictures as PNG.
 - **Black and White themes**, a splash screen and a faint Lynx Studio watermark in the 3D views (Settings can hide it), and two Ubuntu releases supported from one source tree.
@@ -91,7 +91,7 @@ Sync's title reads **Clocks are in sync** when the rig is ready to record.
 - **Sync:** wait for **Clocks are in sync**, or press the button for the problem it names.
 - **Calibrate:** press **Start calibration** on a still part of a recording chosen on the timeline, or on live frames (start the sensors first, with both lidars shown on Record). Compare the lidars as they are with the new result, then **Use the new one** or **Keep the old one**.
 - **Record:** type a name and press **Record** (it starts the sensors if they are stopped). Press **Stop and save** to finish. Ctrl+R does both while the sensors run. If the lidars are not synced the bar says so, and the recording flags its timestamps as unsynced.
-- **Review:** pick a recording from the list and step or play through it. The View menu switches between both lidars, Hesai only and Livox only.
+- **Review:** pick a recording from the list and step or play through it. The View menu switches between **Both lidars**, **Hesai** and **Livox**.
 
 ## Recordings
 
