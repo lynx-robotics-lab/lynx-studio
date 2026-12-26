@@ -44,7 +44,7 @@ class ReplayScreen(QWidget):
         if pl is None:
             pl = win.replay_player = Player(win)  # lives on the window, so a theme rebuild keeps the open session
         self.player = pl
-        self.recording = None  # the folder rigd is recording into now
+        self.recording, self.record_mode = None, None  # the folder rigd is recording into now; whether it records
         self.last_frame, self.noted = None, None
         self.library = Library(pl.root or win.settings.recordings_root)  # a folder picked here survives a rebuild
         self.view = BoxedView(legend=True, counts=False, controls=False, source=pl.source, settings=win.settings,
@@ -55,7 +55,7 @@ class ReplayScreen(QWidget):
         self.view.styleChanged.connect(lambda _: self.label_colour())
         self.view.colorChanged.connect(win.set_sensor_color)
         self.build_floating()
-        self.timeline, self.imu = Timeline(), ImuStrip(h=64)
+        self.timeline, self.imu = Timeline(), ImuStrip(h=56)
         self.transport = tr = Transport(pl.step_mode, pl.speed_i, pl.cal_mode)
 
         self.camera, self.zed_cloud = ReplayCamera(), None  # the recording's ZED, beside the 3D view
@@ -65,8 +65,8 @@ class ReplayScreen(QWidget):
         split.addWidget(self.camera)
         split.setChildrenCollapsible(False)
         split.setSizes([700, 500])
-        caption = L(f'Motion, {IMU_HALF_NS / 1e9:.0f} s before and after this moment', 'meta')
-        left = V(split, self.timeline, H(caption, margins=(14, 2, 0, 0)), self.imu, tr, spacing=2,
+        self.build_motion()
+        left = V(split, self.timeline, H(self.motion_b, None, margins=(8, 0, 0, 0)), self.imu, tr, spacing=2,
                  margins=(10, 0, 0, 0))
         left.setStretch(0, 1)
         self.build_bar()
@@ -112,6 +112,39 @@ class ReplayScreen(QWidget):
         self.set_busy(pl.busy)
         pl.style = self.view.style
         pl.set_colors(self.view.colors)
+
+    # ---------------------------------------------------------------- the lanes
+    def build_motion(self):
+        """The line that folds the Motion strip away."""
+        self.motion_b = QPushButton(f'Motion, {IMU_HALF_NS / 1e9:.0f} s before and after this moment')
+        self.motion_b.setCheckable(True)
+        self.motion_b.setLayoutDirection(Qt.RightToLeft)  # the chevron after the words
+        self.motion_b.setFocusPolicy(Qt.TabFocus)
+        self.motion_b.setCursor(Qt.PointingHandCursor)
+        self.motion_b.setObjectName('quiet')  # a line, not a button-sized one
+        self.motion_b.setStyleSheet('QPushButton { background: transparent; padding: 0 4px; min-height: 0; font-size: 13px; }')
+        self.motion_b.clicked.connect(self.choose_motion)
+
+    def choose_motion(self, on):
+        self.win.review_motion = on  # for the rest of the run, across a theme switch
+        self.show_lanes()
+
+    def show_lanes(self):
+        """The timeline and Motion only with frames to show: empty lanes say nothing. Motion is folded on a low window,
+        unless the operator has chosen."""
+        ix = self.player.ix
+        has = ix is not None and ix.n > 0
+        chosen = getattr(self.win, 'review_motion', None)
+        opened = self.window().height() >= 900 if chosen is None else chosen
+        self.motion_b.setChecked(opened)
+        set_icon(self.motion_b, 'chevron-up' if opened else 'chevron-down', T['fg3'], 15)
+        self.timeline.setVisible(has)
+        self.motion_b.setVisible(has)
+        self.imu.setVisible(has and opened)
+
+    def showEvent(self, e):
+        self.show_lanes()
+        super().showEvent(e)
 
     # ---------------------------------------------------------------- over the view
     def build_floating(self):
@@ -258,10 +291,8 @@ class ReplayScreen(QWidget):
 
     def on_rigd(self, v):
         path = str(Path(v['session_dir'])) if v['mode'] == 'record' and v['session_dir'] else None
-        text = 'Back to recording' if v['mode'] == 'record' else 'Record another'
-        if (path, text) != (self.recording, self.record_b.text()):
-            ended, self.recording = self.recording, path
-            self.record_b.setText(text)
+        if (path, v['mode'] == 'record') != (self.recording, self.record_mode):
+            ended, self.recording, self.record_mode = self.recording, path, v['mode'] == 'record'
             self.library.set_recording(path)
             self.refresh_bar()
             if ended and ended != path:
@@ -303,6 +334,8 @@ class ReplayScreen(QWidget):
         pl, ix = self.player, self.player.ix
         there = ix is not None and ix.path.is_dir()
         self.folder_b.setEnabled(there and not pl.busy)
+        self.record_b.setText('Back to recording' if self.record_mode else
+                              'Record another' if ix is not None else 'Go to Record')
         if pl.busy:
             title, sub = 'Opening…', ''
         elif ix is not None:
@@ -344,6 +377,7 @@ class ReplayScreen(QWidget):
     def resizeEvent(self, e):
         self.library.setFixedWidth(340 if self.width() < 1400 else 380)  # the screen is as wide as the window
         super().resizeEvent(e)
+        self.show_lanes()  # the window's height decides whether Motion starts open
 
     # ---------------------------------------------------------------- the player
     def set_busy(self, busy):
@@ -365,6 +399,7 @@ class ReplayScreen(QWidget):
         self.camera.set_session(ix if ok else None)
         self.library.select(str(ix.path) if ok else None)  # after a failure nothing is loaded, so nothing is marked
         self.transport.set_active(ok and ix.n > 0)
+        self.show_lanes()
         self.transport.set_position('', '')
         self.transport.set_info('')
         if not ok and pl.error:

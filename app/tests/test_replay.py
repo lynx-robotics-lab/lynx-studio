@@ -855,8 +855,10 @@ def test_the_data_strips_are_named_dimmed_in_their_colour_and_all_in_the_legend(
     open_session(qapp, win, mini_session_gap)
     tl = screen(win).timeline
     assert [n for n, _ in tl.lane_labels()] == ['Clock', 'Hesai', 'Livox', 'IMU']
+    tl = type(tl)()  # on its own, at the width asked for
+    tl.set_index(win.replay_player.ix)
     tl.resize(420, tl.height())
-    qapp.processEvents()
+    tl.grab()  # a hidden widget gets its resize when it is first drawn
     entries = tl.legend_boxes()
     assert [w for _, _, w in entries] == [w for _, w in tl.legend()] and {'Hesai', 'Livox', 'IMU'} <= {w for _, _, w in entries}
     assert len({r.y() for r, _, _ in entries}) > 1 and all(r.right() <= 420 and r.bottom() <= tl.height() for r, _, _ in entries)
@@ -1016,3 +1018,39 @@ def test_a_rescan_rebuilds_only_the_rows_that_changed(qapp, win, mini_session, t
     lib.set_recording(str(root / 'new'))
     assert row('old') is before[0] and row('new').words == 'Recording now'
     assert lib.list.currentItem().data(256) == str(root / 'old')
+
+
+
+def test_motion_folds_on_a_low_window_and_keeps_the_choice(qapp, win, mini_session):
+    sc = screen(win)
+    open_session(qapp, win, mini_session)
+    win.show()
+    win.resize(1280, 720)
+    qapp.processEvents()
+    assert not sc.imu.isVisibleTo(sc) and sc.motion_b.isVisibleTo(sc)
+    assert win.minimumSizeHint().height() <= 720
+    low = sc.view.height()
+    sc.motion_b.click()
+    qapp.processEvents()
+    assert sc.imu.isVisibleTo(sc) and sc.view.height() < low and win.minimumSizeHint().height() <= 720
+    win.set_theme('White')
+    sc = screen(win)
+    qapp.processEvents()
+    assert sc.imu.isVisibleTo(sc)  # the choice survives a rebuild
+    win.review_motion = None
+    win.resize(1600, 1000)
+    qapp.processEvents()
+    assert sc.imu.isVisibleTo(sc)  # open by default from 900 px up
+
+
+def test_with_nothing_to_show_the_lanes_go_and_the_button_says_record(qapp, win, mini_session, tmp_path):
+    sc = screen(win)
+    lanes = lambda: (sc.timeline.isVisibleTo(sc), sc.motion_b.isVisibleTo(sc), sc.imu.isVisibleTo(sc))
+    assert lanes() == (False, False, False) and sc.record_b.text() == 'Go to Record'
+    assert sc.transport.isVisibleTo(sc) and not sc.transport.play.isEnabled()
+    open_session(qapp, win, mini_session)
+    assert sc.timeline.isVisibleTo(sc) and sc.motion_b.isVisibleTo(sc) and sc.record_b.text() == 'Record another'
+    pl = win.replay_player
+    pl.open(tmp_path / 'nowhere')
+    wait_until(qapp, lambda: not pl.busy)
+    assert lanes() == (False, False, False) and sc.record_b.text() == 'Go to Record'
