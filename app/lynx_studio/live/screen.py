@@ -59,7 +59,9 @@ VIEWERS = ('Lidar and cameras', 'Cameras', 'IMU')
 SOURCES = ('Both lidars', 'Hesai only', 'Livox only')  # the tap's sources 0, 1, 2
 COLOURS = (('flat', 'Sensor'), ('intensity', 'Intensity'), ('height', 'Height'))
 LOW_DISK_S = 1800  # under this much recording time left the bar warns (rigd's DISK_WARN_S)
-STOP_GUARD_S = 1.0  # the big button is disabled this long after a recording starts: a double click must not stop it
+# the big button and Ctrl+R do nothing this long after a recording starts (a double click must not stop it) or ends
+# (a click meant to stop it, as it ends by itself, must not start the next)
+STOP_GUARD_S = 1.0
 LOSING_S = 3.0  # "losing data" stays this long after the lost count last grew
 REMEMBERED = ('Dropped frames', 'Link errors')  # row words for what was noted once and stays for the run
 STRIP = {'right': 360, 'bottom': 240}  # default strip size (px) beside / under the lidar view
@@ -296,6 +298,17 @@ def trouble(msg):
     if base.startswith('rigd is slow to stop'):
         return 'Recorder is slow to stop', 'It is still writing; wait before unplugging anything.'
     return msg[:1].upper() + msg[1:], ''
+
+
+def trouble_of(win, message):
+    """`trouble` with what `win` has seen: sensors or a recording that were running did not fail to start."""
+    short, step = trouble(message)
+    if short == 'Recorder failed to start':
+        if (getattr(win, 'rec_died', None) or {}).get('ran'):
+            return 'Recorder stopped with an error', 'Press Record to start a new recording; the log has the details.'
+        if getattr(win, 'sensors_ran', False):
+            return 'Recorder stopped with an error', 'Start the sensors again; the log has the details.'
+    return short, step
 
 
 class LiveScreen(QWidget):
@@ -705,8 +718,8 @@ class LiveScreen(QWidget):
         state, mode = v['state'], v['mode']
         rec = mode == 'record'
         if rec and state == 'running' and not was_recording_run:
-            self.started_at = time.monotonic()  # Stop stays disabled for a moment: a double click on Record must not stop
-            QTimer.singleShot(int(STOP_GUARD_S * 1000) + 20, self, self.refresh_rec)
+            self.lock_rec()
+        self.follow_sensors(v)
         self.follow_recording(v)
         self.cams_ws.set_recording(rec)
         self.set_recording_views(rec and state == 'running')
@@ -747,6 +760,16 @@ class LiveScreen(QWidget):
         self.refresh_view()
         self.refresh_bar(*self.refresh_card())
 
+    def follow_sensors(self, v):
+        """Remember on the window that the sensors of this run were running, until the next start: if they die, they
+        stopped, they did not fail to start."""
+        state = v['state']
+        if state == 'running':
+            self.win.sensors_ran = True
+        elif (state == 'idle' or state == 'starting' and v['raw'].get('state') != 'failed'  # not the last word of a dying run
+              or v['message'].startswith('cannot start rigd')):
+            self.win.sensors_ran = False
+
     def follow_recording(self, v):
         """Remember that the run is a recording, so that one which ends by itself is not called a failed sensor start."""
         win, run = self.win, getattr(self.win, 'rec_run', None)
@@ -755,21 +778,28 @@ class LiveScreen(QWidget):
                        or run_cameras(self.settings.streams, self.settings.cameras))
             win.rec_run = {'dir': v['session_dir'] or (run or {}).get('dir'), 'cam': cam,
                            'ran': (run or {}).get('ran') or v['state'] == 'running'}
-            win.rec_died = None
-        elif v['state'] == 'failed':
+            win.rec_died = win.rec_ended = None
+            return
+        if run:
+            self.lock_rec()
+        if v['state'] == 'failed':
+            win.rec_ended = None
             if run:
                 win.rec_run, win.rec_died = None, {**run, 'saved': session_saved(run['dir']), 'message': v['message']}
             elif (getattr(win, 'rec_died', None) or {}).get('message') != v['message']:
                 win.rec_died = None  # a new start that failed at once: these words are about it, not the old recording
-        else:
+        elif v['state'] == 'idle':
+            # a stop from this window goes back to the preview: a recording that leaves no sensors running was ended
+            # by something else
+            if run and run['ran']:
+                win.rec_ended = {'saved': session_saved(run['dir'])}
             win.rec_run = win.rec_died = None
+        else:
+            win.rec_run = win.rec_died = win.rec_ended = None
 
     def trouble_of(self, v):
-        """(short, next step) for rigd's message; a recording that ran did not fail to start."""
-        short, step = trouble(v['message'])
-        if (getattr(self.win, 'rec_died', None) or {}).get('ran') and short == 'Recorder failed to start':
-            return 'Recorder stopped with an error', 'Press Record to start a new recording; the log has the details.'
-        return short, step
+        """(short, next step) for rigd's message."""
+        return trouble_of(self.win, v['message'])
 
     def show_recorded(self, raw, rec):
         """The stream boxes: what is selected; while recording, what of it rigd's status says is being recorded (an SBG with
@@ -969,12 +999,20 @@ class LiveScreen(QWidget):
         """Record was pressed and the preview is still going away."""
         return (self.rigd.pending or ('',))[0] == 'record'
 
+    def lock_rec(self):
+        """A recording has just started or ended: the big button and Ctrl+R wait STOP_GUARD_S."""
+        self.started_at = time.monotonic()
+        QTimer.singleShot(int(STOP_GUARD_S * 1000) + 20, self, self.refresh_rec)  # idle sends no more statuses
+
+    def rec_locked(self):
+        return time.monotonic() - self.started_at < STOP_GUARD_S
+
     def refresh_rec(self):
         """The big button: Record whenever rigd is not busy (it starts the sensors too), Stop and save while recording,
-        disabled for the first moment of a recording."""
+        disabled for the first moment of a recording and after one."""
         v = self.v
         rec = v['mode'] == 'record'
-        on = v['state'] not in ('starting', 'stopping') and not (rec and time.monotonic() - self.started_at < STOP_GUARD_S)
+        on = v['state'] not in ('starting', 'stopping') and not self.rec_locked()
         self.rec.setEnabled(on)
         self.rec.setText('  Stop and save' if rec else '  Record')
         ink = T['on_acc' if rec else 'on_rec'] if on else T['fg4']
@@ -1016,8 +1054,12 @@ class LiveScreen(QWidget):
             title, sub = 'Starting the recording…', ''
         elif state == 'idle':
             title, sub = 'Sensors are stopped', 'Record starts the sensors too.'
+            if ended := getattr(self.win, 'rec_ended', None):
+                sub = ('The recording ended. It is in Review.' if ended['saved'] else
+                       'The recording ended. Check in Review what was saved.')
         elif state == 'failed':
-            title, sub = 'The sensors failed to start', 'See the message above, then start them again.'
+            title = 'The sensors stopped' if getattr(self.win, 'sensors_ran', False) else 'The sensors failed to start'
+            sub = 'See the message above, then start them again.'
         elif state == 'starting':
             title, sub = 'Starting sensors…', 'Record works once they are running.'
         elif state == 'stopping':

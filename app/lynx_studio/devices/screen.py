@@ -24,7 +24,7 @@ from .. import progress
 from ..elements import STATES, ActionBar, btn, set_icon
 from ..icons import icon
 from ..live.rigd_client import run_cameras, sbg_detected
-from ..live.screen import elapsed, health, trouble
+from ..live.screen import elapsed, health, trouble, trouble_of
 from ..settings import app_dir, zed_streams
 from ..system import helper, usb
 from ..theme import T
@@ -758,11 +758,12 @@ class DevicesScreen(QWidget):
         elif state == 'idle':
             title, sub = 'The sensors are stopped', 'Start them to see what is connected.'
         elif state == 'failed':
-            title, sub = 'The sensors failed to start', ' '.join(x if x.endswith('.') else f'{x}.' for x in trouble(v['message']) if x)
+            title = 'The sensors stopped' if getattr(self.win, 'sensors_ran', False) else 'The sensors failed to start'
+            sub = ' '.join(x if x.endswith('.') else f'{x}.' for x in trouble_of(self.win, v['message']) if x)
         elif state != 'running':
             title = 'Starting sensors…' if state == 'starting' else 'Stopping sensors…'
         elif not chosen:
-            title, sub = 'No lidar is selected', 'Tick one under Streams on the Record screen.'
+            title, sub = 'No lidar is selected', 'Tick one under Options, What to record, on the Record screen.'
         elif not down:
             title = 'Both lidars are live' if len(chosen) == 2 else f'The {names[chosen[0]]} is live'
             sub = 'Cameras and GPS are optional. You can record without them.'

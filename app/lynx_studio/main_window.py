@@ -208,8 +208,9 @@ class MainWindow(QMainWindow):
 
     def record_key(self):
         """Ctrl+R: Record / Stop recording, from any screen, when `rec_btn` would work."""
-        if self.rec_btn.isEnabled():
-            self.stack.widget(0).toggle_record()
+        live = self.stack.widget(0)
+        if self.rec_btn.isEnabled() and not live.rec_locked():
+            live.toggle_record()
 
     def go(self, i):
         if i != 1 and getattr(self, 'replay_player', None):  # leaving Replay pauses it (a rebuild doesn't)

@@ -9,6 +9,8 @@ import time
 import numpy as np
 import pytest
 import rigpy
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 
 from lynx_studio import progress
 from lynx_studio.live import screen as S
@@ -775,7 +777,7 @@ def test_card_counts_points_per_lidar(qapp, win):
 
 
 def test_big_button_is_disabled_for_the_first_second_of_a_recording(qapp, win, monkeypatch):
-    """The second click of a double click on Record lands on Stop and save: disabled for a second. Ctrl+R is not."""
+    """The second click of a double click on Record lands on Stop and save: disabled for a second, and so is Ctrl+R."""
     scr, calls = live(win), []
     monkeypatch.setattr(scr, 'toggle_record', lambda: calls.append(1))
     scr.on_view(live_view())
@@ -786,10 +788,11 @@ def test_big_button_is_disabled_for_the_first_second_of_a_recording(qapp, win, m
     assert calls == [1]
     win.rec_btn.setEnabled(True)
     win.record_key()
-    assert calls == [1, 1]
+    assert calls == [1]
     wait_until(qapp, scr.rec.isEnabled, 5)  # by itself, without another status
     scr.on_view(live_view('record'))  # still the same recording: the guard does not start again
     scr.rec.click()
+    win.record_key()
     assert calls == [1, 1, 1]
 
 
@@ -815,6 +818,155 @@ def test_quick_clicks_on_stop_and_save_stop_it_soon_after_the_lock(qapp, win, mo
         if stopped:
             break
     assert stopped and S.STOP_GUARD_S <= stopped[0] <= S.STOP_GUARD_S + 0.6
+
+
+@pytest.fixture
+def driven(qapp, win, monkeypatch):
+    """The window with rigd's view in the test's hands: (screen, feed(view), Ctrl+R, the start / stop calls, the clock)."""
+    real, moved, calls, now = time.monotonic, [0.0], [], [live_view(state='idle')]
+    monkeypatch.setattr(time, 'monotonic', lambda: real() + moved[0])
+    monkeypatch.setattr(win.rigd, 'view', lambda: now[0])
+    monkeypatch.setattr(win.rigd, 'start', lambda *a: calls.append(a[0]))
+    monkeypatch.setattr(win.rigd, 'stop', lambda *a: calls.append('stop'))
+    win.show()
+    win.activateWindow()
+    assert QTest.qWaitForWindowActive(win)
+    win.go(0)
+
+    def feed(view):
+        now[0] = view
+        win.rigd.changed.emit(view)
+
+    def ctrl_r():
+        QTest.keyClick(win, Qt.Key_R, Qt.ControlModifier)
+    yield live(win), feed, ctrl_r, calls, moved
+    monkeypatch.undo()
+
+
+def test_one_click_and_ctrl_r_start_and_stop_and_ctrl_r_waits_out_the_first_second(driven):
+    scr, feed, ctrl_r, calls, moved = driven
+    feed(live_view())
+    scr.rec.click()
+    ctrl_r()
+    assert calls == ['record', 'record']
+    for stop in (scr.rec.click, ctrl_r):
+        calls.clear()
+        feed(live_view('record'))
+        stop()
+        moved[0] += S.STOP_GUARD_S - 0.2
+        stop()
+        assert not calls and not scr.rec.isEnabled()
+        moved[0] += 0.2  # one second after it began
+        feed(live_view('record'))
+        stop()
+        assert calls == ['stop']
+        feed(live_view('record', state='stopping'))
+        feed(live_view(state='starting'))  # back to the preview, as after every stop from here
+        moved[0] += S.STOP_GUARD_S
+        feed(live_view())
+    calls.clear()
+    scr.rec.click()
+    ctrl_r()
+    assert calls == ['record', 'record']
+
+
+@pytest.mark.parametrize('end', ('died', 'outside'))
+def test_a_click_meant_for_stop_starts_nothing_when_the_recording_ended_by_itself(qapp, driven, end):
+    scr, feed, ctrl_r, calls, moved = driven
+    feed(live_view('record'))
+    moved[0] += 60
+    feed(live_view('record'))
+    feed(dead('disk full') if end == 'died' else live_view(state='idle'))
+    assert not scr.rec.isEnabled()
+    scr.rec.click()
+    ctrl_r()
+    feed(live_view())  # even with the sensors already back
+    scr.rec.click()
+    ctrl_r()
+    assert not calls
+    moved[0] += S.STOP_GUARD_S
+    wait_until(qapp, scr.rec.isEnabled, 5)
+    scr.rec.click()
+    ctrl_r()
+    assert calls == ['record', 'record']
+
+
+def test_the_lock_after_an_end_goes_by_itself_with_no_sensors_running(qapp, win):
+    scr = live(win)
+    scr.on_view(live_view('record'))
+    scr.on_view(dead('disk full'))
+    assert not scr.rec.isEnabled()
+    wait_until(qapp, scr.rec.isEnabled, 5)  # rigd is gone: no more statuses
+
+
+def test_sensors_that_were_running_did_not_fail_to_start(qapp, win, monkeypatch):
+    scr, devices = live(win), win.stack.widget(4)
+    now = [live_view(state='idle')]
+    monkeypatch.setattr(win.rigd, 'view', lambda: now[0])
+
+    def feed(view):
+        now[0] = view
+        win.rigd.changed.emit(view)
+
+    def said():
+        return devices.actions.title.full, scr.bar.title.full
+    feed(live_view(state='starting'))
+    feed(dead('rigd failed (exit 1)'))
+    assert said() == ('The sensors failed to start',) * 2
+    feed(live_view())
+    feed(live_view(state='stopping'))
+    feed(dead('rigd failed (exit 1)'))
+    assert said() == ('The sensors stopped',) * 2
+    for text in (devices.actions.sub.full, scr.alert.text(), scr.card.title.full, win.status.text()):
+        assert 'failed to start' not in text
+    assert devices.actions.sub.full.startswith('Recorder stopped with an error.')
+    win.build(win.mode)  # a theme change keeps it
+    scr, devices = live(win), win.stack.widget(4)
+    feed(dead('rigd failed (exit 1)'))
+    assert said() == ('The sensors stopped',) * 2
+    feed(dead('cannot start rigd: a port is taken'))  # the next start: this one did fail to start
+    assert said() == ('The sensors failed to start',) * 2
+    feed(live_view())
+    feed(live_view(state='idle'))
+    feed(dead('port busy'))
+    assert said() == ('The sensors failed to start',) * 2
+    monkeypatch.undo()
+
+
+def test_a_recording_ended_from_outside_is_said(qapp, win, tmp_path):
+    scr, said = live(win), 'The recording ended. It is in Review.'
+    (tmp_path / 'session.json').write_text(json.dumps(session()))
+    rec = {**live_view('record'), 'session_dir': str(tmp_path)}
+    scr.on_view(rec)
+    scr.on_view(live_view(state='idle'))  # no stop from here, no error: something else ended it
+    assert scr.bar.title.full == 'Sensors are stopped' and scr.bar.sub.full == said
+    win.build(win.mode)  # a theme change keeps it
+    scr = live(win)
+    scr.on_view(live_view(state='idle'))
+    assert scr.bar.sub.full == said
+    scr.on_view(live_view(state='starting'))  # the user acts
+    scr.on_view(live_view(state='idle'))
+    assert scr.bar.sub.full == 'Record starts the sensors too.'
+    (tmp_path / 'session.json').write_text('{}')
+    scr.on_view(rec)
+    scr.on_view(live_view(state='idle'))
+    assert scr.bar.sub.full == 'The recording ended. Check in Review what was saved.'
+    scr.on_view(rec)  # stopped from here: the sensors go back to the preview
+    scr.on_view({**rec, 'state': 'stopping'})
+    scr.on_view(live_view(state='starting'))
+    scr.on_view(live_view(state='idle'))
+    assert scr.bar.sub.full == 'Record starts the sensors too.'
+    scr.on_view(live_view('record', state='starting'))  # interrupted before anything was recorded
+    scr.on_view(live_view(state='idle'))
+    assert scr.bar.sub.full == 'Record starts the sensors too.'
+
+
+def test_no_lidar_selected_points_at_the_streams_where_they_are(qapp, win, monkeypatch):
+    win.settings.streams = ['sbg']
+    monkeypatch.setattr(win.rigd, 'view', lambda: live_view())
+    win.rigd.changed.emit(live_view())
+    assert win.stack.widget(4).actions.sub.full == 'Tick one under Options, What to record, on the Record screen.'
+    monkeypatch.undo()
 
 
 def test_time_left_is_rounded_down():

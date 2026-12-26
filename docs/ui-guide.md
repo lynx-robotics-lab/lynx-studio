@@ -217,7 +217,9 @@ Two screens show two filled buttons, both on purpose. Record with the sensors st
 - The Livox reports only whether it is synced: never show an offset for it.
 
 ### The Record bar
-The bar holds the recording's name, "Start sensors" / "Stop sensors" and the big button. While recording it shows the time, the size so far and the room left, and the sensor button and name field are hidden. The big button is off for the first second of a recording so that a double click can't stop it (`STOP_GUARD_S`). Ctrl+R records and stops from any screen while the sensors run.
+The bar holds the recording's name, "Start sensors" / "Stop sensors" and the big button. While recording it shows the time, the size so far and the room left, and the sensor button and name field are hidden. The big button and Ctrl+R do nothing for the first second of a recording, so that a double click can't stop it, and for the second after one ends, so that a click meant to stop it can't start the next (`STOP_GUARD_S`). Ctrl+R records and stops from any screen while the sensors run.
+
+What was running is remembered: sensors or a recording that die "stopped", they did not "fail to start", and a recording that something outside the window ended cleanly is said to have ended ("The recording ended. It is in Review.").
 
 ### The timeline
 `replay/timeline.py`: a clock lane, one strip per stream with its dropouts, the playhead and a legend. Click or drag to seek; Page Up and Page Down move a tenth of the recording when it has the focus. On Review, Space plays, Left and Right step a frame, Home and End jump to the ends. Calibrate shows the same timeline to choose the still part, with a band over the seconds it reads.
