@@ -593,8 +593,7 @@ class DevicesScreen(QWidget):
         self.limited.hide()
         self.refresh = btn('Look for cameras again', icon_name='refresh-cw')
         self.refresh.clicked.connect(lambda: self.start_scan(manual=True))  # clicked(bool) must not land in list_sdk
-        column = V(self.pending, grid, self.limited, H(self.refresh, None),
-                   L('More sensor types come in later builds.', 'meta'), None, spacing=14, margins=(0, 0, 0, 0))
+        column = V(self.pending, grid, self.limited, H(self.refresh, None), None, spacing=14, margins=(0, 0, 0, 0))
 
         self.actions = ActionBar()
         self.sensors_btn = btn('Stop sensors', large=True)

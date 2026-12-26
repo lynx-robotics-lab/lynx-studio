@@ -45,7 +45,7 @@ def test_idle_shows_configured_ips_and_not_connected(qapp, xdg):
     assert 'Not connected' in h and '10.0.0.2' in h and 'UDP 2368' in h and 'PTC 9347' in h
     assert 'Not connected' in l and '10.0.0.3' in l and '10.0.0.1' in l and 'UDP 56301' in l and 'UDP 56401' in l
     assert h.count('Unknown') == 3 and l.count('Unknown') == 2 and '—' not in ''.join(h + l)  # spin, firmware, clock / serial, fw type: nothing known, nothing invented
-    assert 'More sensor types come in later builds.' in texts(scr)  # no dead "Add a sensor" button
+    assert not any('later builds' in t for t in texts(scr))  # no promise, and no dead "Add a sensor" button
     for mode in ('Black', 'White'):
         win.build(mode)
         assert win.grab().width() > 0

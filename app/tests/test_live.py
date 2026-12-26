@@ -793,6 +793,30 @@ def test_big_button_is_disabled_for_the_first_second_of_a_recording(qapp, win, m
     assert calls == [1, 1, 1]
 
 
+def test_quick_clicks_on_stop_and_save_stop_it_soon_after_the_lock(qapp, win, monkeypatch):
+    """Someone who clicks again and again, 300 ms apart (within the double-click time), is not locked out for good."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    scr, stopped = live(win), []
+    win.show()
+    win.go(0)
+    scr.on_view(live_view('record'))
+    monkeypatch.setattr(scr, 'toggle_record', lambda: stopped.append(at))
+    pos = scr.rec.rect().center()
+    for k in range(10):
+        at = 0.3 * k  # seconds into the recording
+        scr.started_at = time.monotonic() - at
+        scr.refresh_rec()
+        for n, (kind, held) in enumerate(((QEvent.MouseButtonPress, Qt.LeftButton),
+                                          (QEvent.MouseButtonRelease, Qt.NoButton))):
+            e = QMouseEvent(kind, QPointF(pos), QPointF(scr.rec.mapToGlobal(pos)), Qt.LeftButton, held, Qt.NoModifier)
+            e.setTimestamp(10 ** 7 + 300 * k + 10 * n)
+            qapp.sendEvent(scr.rec, e)
+        if stopped:
+            break
+    assert stopped and S.STOP_GUARD_S <= stopped[0] <= S.STOP_GUARD_S + 0.6
+
+
 def test_time_left_is_rounded_down():
     assert S.eta_text(5400) == 'room for about 1 hour' and S.eta_text(119) == 'room for about 1 minute'
     assert S.eta_text(0) == 'room for less than a minute' and S.eta_text(None) == ''

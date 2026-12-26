@@ -23,7 +23,7 @@ from .player import HESAI, IMU_HALF_NS, LIVOX, Player
 from .timeline import Timeline
 from .transport import Transport
 
-SOURCES = ('Fused', 'Hesai', 'Livox')  # the view's choices, in the player's order
+SOURCES = ('Both lidars', 'Hesai', 'Livox')  # the view's choices, in the player's order
 CLOCKS = {'UTC · PTP': 'UTC, PTP', 'UTC · UNSYNCED': 'UTC, unsynced', 'SENSOR CLOCK': 'sensor clock'}
 
 

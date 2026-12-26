@@ -87,11 +87,11 @@ class Transport(QWidget):
         self.time = tabular(L(''))
         self.time.setMinimumWidth(self.time.fontMetrics().horizontalAdvance('00:00 of 00:00') + 8)
         self.info = tabular(L('', 'meta'))
-        self.step = Choice(['Fused', 'Hesai', 'Livox'], step, lambda n: f'Step: {n}', 'What one step moves by')
+        self.step = Choice(['Both lidars', 'Hesai', 'Livox'], step, lambda n: f'Step: {n}', 'What one step moves by')
         self.speed = Choice([_speed(s) for s in SPEEDS], speed, lambda n: f'Speed: {n}', 'Playback speed')
         self.cal = Choice(['As recorded', 'Latest'], cal, str,
                           'Calibration that places the Livox on the Hesai')
-        for c, widest in ((self.step, 'Step: Fused'), (self.speed, 'Speed: 0.25×'), (self.cal, 'As recorded')):
+        for c, widest in ((self.step, 'Step: Both lidars'), (self.speed, 'Speed: 0.25×'), (self.cal, 'As recorded')):
             c.setMinimumWidth(c.fontMetrics().horizontalAdvance(widest) + 46)  # never moves when the choice does
         self.choices = QWidget()
         self.choices.setLayout(H(self.step, self.speed, self.cal, spacing=8, margins=(0, 0, 0, 0)))
