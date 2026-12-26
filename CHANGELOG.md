@@ -19,6 +19,8 @@ The screens were redesigned. Recording, the file formats and your settings are a
 - **Words in place of codes:** clock state, problems and results are said in plain sentences; the technical figures are under Details and Options.
 - **Record:** a status card over the lidar view; the sensor figures, streams and data quality moved to **Options**; viewers, lidar choice and display options moved to **View**. The button that ends a recording reads **Stop and save**.
 - **Calibrate:** the three modes sit side by side, each with its result in the side pane. Lidar results are taken with **Use the new one** or left with **Keep the old one**.
+- **Ctrl+R and the Record button** do nothing for the second after a recording starts or ends, so that neither a double click nor a late "Stop and save" acts twice.
+- **Review** says when a full disk stopped a recording early. The search treats underscores as spaces and also finds a recording by its folder's name.
 - **Design a sensor rig** moved to Settings (the gear), and Ctrl+6.
 - The app's version moved from the footer to the bottom of Settings.
 - A new logo: the lab's lynx, coloured like the point clouds.

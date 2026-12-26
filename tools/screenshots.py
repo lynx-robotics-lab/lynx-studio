@@ -12,6 +12,7 @@ result is made up for the picture (the recording's own calibration against a shi
 it is not a solver run. A recording without a calibration.json has none to show.
 Pictures are OUT_DIR/<prefix><n>_<step>_<dark|light>_<width>.png."""
 import argparse
+import atexit
 import json
 import os
 import shlex
@@ -24,6 +25,21 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+STOPPED = []  # the signals received
+
+
+def stop(signum, frame):
+    """A kill ends like Ctrl+C: the finally in `main` runs. Qt prints and drops an exception raised inside one of its
+    callbacks, so the signal is remembered too (see `wait`)."""
+    STOPPED.append(signum)
+    raise KeyboardInterrupt
+
+
+# the handlers and the cleanup first, so that no signal and no early exit (--help, a failed import) leaves the folder
+TMP = None
+signal.signal(signal.SIGINT, stop)
+signal.signal(signal.SIGTERM, stop)
+atexit.register(lambda: TMP and shutil.rmtree(TMP, ignore_errors=True))
 TMP = Path(tempfile.mkdtemp(prefix='lynx-shots-'))
 # before anything of the app or Qt is loaded: never the user's settings, runtime dir, helper (pkexec) or rigd
 os.environ.update(XDG_CONFIG_HOME=str(TMP / 'config'), XDG_RUNTIME_DIR=str(TMP / 'run'), LYNX_TESTING='1',
@@ -75,6 +91,14 @@ def offline():
         setattr(socket.socket, name, guard(getattr(socket.socket, name), address))
 
 
+def wait(app, done, seconds):
+    """`pump`, ending the script when a signal came, even one that a Qt callback swallowed."""
+    ok = pump(app, lambda: bool(STOPPED) or done(), seconds)
+    if STOPPED:
+        raise KeyboardInterrupt
+    return ok
+
+
 def replay_args():
     """rigd's replay of the tests' generated session: no lidar is opened."""
     r = subprocess.run(['cargo', 'run', '-q', '--release', '-p', 'rig-tools', '--example', 'mini_session', '--',
@@ -113,11 +137,12 @@ def tie_rigd():
     """rigd runs in a session of its own and replays in a loop, so make it end with this script however that ends (a
     kill or a crash too): it is started through a launcher that asks the kernel to signal it when its parent dies."""
     rigd = os.environ.get('LYNX_RIGD') or str(ROOT / 'core/target/release/rigd')
-    launcher = TMP / 'rigd'
-    launcher.write_text(f'#!{sys.executable}\n'
-                        'import ctypes, os, sys\n'
-                        'ctypes.CDLL(None).prctl(1, 15)  # PR_SET_PDEATHSIG, SIGTERM\n'
-                        f'os.execv({rigd!r}, [{rigd!r}, *sys.argv[1:]])\n')
+    tie = TMP / 'tie.py'
+    tie.write_text('import ctypes, os, sys\n'
+                   'ctypes.CDLL(None).prctl(1, 15)  # PR_SET_PDEATHSIG, SIGTERM\n'
+                   f'os.execv({rigd!r}, [{rigd!r}, *sys.argv[1:]])\n')
+    launcher = TMP / 'rigd'  # through sh: a `#!` line takes no path with a space in it
+    launcher.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(tie))} "$@"\n')
     launcher.chmod(0o700)
     os.environ['LYNX_RIGD'] = str(launcher)
 
@@ -125,10 +150,10 @@ def tie_rigd():
 def open_recording(app, win, path):
     player = win.replay_player
     player.open(str(path))
-    if not pump(app, lambda: player.ix is not None, 180):
+    if not wait(app, lambda: player.ix is not None, 180):
         sys.exit(f'{path} did not open')
     player.go(player.ix.key(player.ix.n // 3))  # a frame from the middle, not the partial first one
-    pump(app, lambda: player.shown is not None and player.shown == player.wanted, 120)
+    wait(app, lambda: player.shown is not None and player.shown == player.wanted, 120)
 
 
 def show_result(app, win):
@@ -166,7 +191,6 @@ def main():
     if not (recording / 'session.json').is_file():
         a.error(f'{recording} is not a recording: it has no session.json')
     args.out.mkdir(parents=True, exist_ok=True)
-    signal.signal(signal.SIGTERM, signal.default_int_handler)  # a kill ends like Ctrl+C: the finally below runs
     win = None
     try:
         offline()
@@ -187,28 +211,31 @@ def main():
         win.show()
         open_recording(app, win, copy)
         win.rigd.start('preview')
-        if not pump(app, lambda: win.rigd.view()['state'] == 'running', 30):
+        if not wait(app, lambda: win.rigd.view()['state'] == 'running', 30):
             sys.exit(f"rigd did not start: {win.rigd.view()['message']}")
         steps = [(name, i) for name, i in STEPS if name.split('_')[1] in args.steps.split(',')]
         for theme in ('Black', 'White') if args.theme == 'both' else (args.theme,):
             win.build(theme)  # build() does not save the theme
             win.resize(width, height)
             win.go(2)
-            pump(app, lambda: win.stack.widget(2).ix is not None, 30)
+            wait(app, lambda: win.stack.widget(2).ix is not None, 30)
             show_result(app, win)
             for name, i in steps:
                 win.go(i)
-                pump(app, lambda: False, 6 if i != 3 else 14)  # Sync draws its offset trace from a few seconds of status
+                wait(app, lambda: False, 6 if i != 3 else 14)  # Sync draws its offset trace from a few seconds of status
                 if i == 0:  # the rebuild makes rigd's tap drop frames for a moment
-                    pump(app, lambda: win.stack.widget(0).view.tag is None, 10)
+                    wait(app, lambda: win.stack.widget(0).view.tag is None, 10)
                 file = args.out / f"{args.prefix}{name}_{'dark' if theme == 'Black' else 'light'}_{width}.png"
                 grab(win).save(str(file))
                 print(file, flush=True)
+        wait(app, lambda: True, 0)  # a signal swallowed in the last grab
     finally:
-        if win:
-            win.rigd.stop_sync(10)
-            win.close()
-        shutil.rmtree(TMP, ignore_errors=True)
+        try:
+            if win:
+                win.rigd.stop_sync(10)
+                win.close()
+        finally:
+            shutil.rmtree(TMP, ignore_errors=True)
 
 
 if __name__ == '__main__':
