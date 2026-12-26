@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from lynx_studio import progress
 from lynx_studio.system import helper
 from lynx_studio import system_checks as sc
+from lynx_studio.live.screen import CLOCK_STOPPED as S_CLOCK
 from lynx_studio.main_window import MainWindow
 from lynx_studio.settings import Settings
 from lynx_studio.sync import screen as S
@@ -278,7 +279,9 @@ def test_reprobes_while_hidden_and_not_synced_for_the_step_tile(qapp, xdg, monke
 
 
 def test_no_hidden_probe_beside_a_recording(qapp, xdg, monkeypatch):
-    calls = []
+    """The full probe asks the Hesai over HTTP: beside a hidden recording only this computer is looked at."""
+    calls, local = [], []
+    monkeypatch.setattr(S, 'local_ptp', lambda: local.append(1) or True)
     monkeypatch.setattr(sc, 'probe', lambda settings, raw: calls.append(1) or {'checks': [], 'ptp': None})
     win, scr = build(qapp, xdg, monkeypatch)
     wait_until(lambda: scr.res is not None and not scr.busy)
@@ -288,11 +291,14 @@ def test_no_hidden_probe_beside_a_recording(qapp, xdg, monkeypatch):
     for state in ('starting', 'running', 'stopping'):
         monkeypatch.setattr(win.rigd, 'view', lambda: {'state': state, 'mode': 'record', 'raw': {}, 'pid': 1})
         scr.refresh()
+        wait_until(lambda: not scr.busy)
     monkeypatch.setattr(win.rigd, 'view', lambda: {'state': 'stopping', 'mode': 'preview', 'raw': {}, 'pid': 1})
     win.rigd.pending = ('record', 'x')  # the preview making way for a recording
     scr.refresh()
-    assert len(calls) == n and not scr.busy
+    wait_until(lambda: not scr.busy)
+    assert len(calls) == n and len(local) == 1  # once: the other looks were within REPROBE_S of it
     win.rigd.pending = None
+    scr.hist.local = None
     scr.refresh()
     wait_until(lambda: not scr.busy)
     assert len(calls) == n + 1
@@ -485,9 +491,11 @@ def test_hidden_and_locked_only_ptp4l_is_looked_at(qapp, xdg, monkeypatch):
     wait_until(lambda: not scr.busy)
     assert cmds == ['pgrep'] and not calls and scr.hist.ptp_down()
     view.update(mode='record')
+    scr.hist.res_at -= S.REPROBE_S
     scr.hist.local = None
     scr.refresh()
-    assert not scr.busy and cmds == ['pgrep']  # never beside a recording
+    wait_until(lambda: not scr.busy)
+    assert cmds == ['pgrep', 'pgrep'] and not calls  # beside a recording too: that look never leaves this computer
     monkeypatch.undo()  # closing a window that records would ask
     win.close()
 
@@ -626,4 +634,76 @@ def test_a_failed_probe_leaves_the_bar_on_what_the_sensors_say(qapp, xdg, monkey
     shown(win, scr, monkeypatch, None)  # no sensor heard from
     scr.on_probed((scr.token, OSError('no route')))
     assert scr.actions.title.full == "The checks couldn't run"
+    win.close()
+
+
+def test_a_stopped_shared_clock_is_not_forgotten_during_a_recording(qapp, xdg, monkeypatch):
+    """Past STALE_PROBE_S with the Sync screen hidden: a fault known before the recording, one that comes during it, the
+    clock coming back, and the recording's end."""
+    real, moved = time.monotonic, [0.0]
+    monkeypatch.setattr(time, 'monotonic', lambda: real() + moved[0])
+    up, probes = [False], []
+    monkeypatch.setattr(S, 'local_ptp', lambda: up[0])
+    monkeypatch.setattr(sc, 'probe', lambda *a: probes.append(1) or answer([], running=up[0]))
+    win, scr = build(qapp, xdg, monkeypatch)
+    wait_until(lambda: scr.res is not None and not scr.busy)
+    win.settings.streams = ['hesai', 'livox_points', 'livox_imu']
+    win.go(0)
+    for t in (scr.slow, scr.sec, scr.fast):
+        t.stop()
+    ns = int(time.time() * 1e9)
+    lidar = lambda state: {'last_rx_ns': ns, 'points_last_rx_ns': ns, 'imu_last_rx_ns': ns, 'lost': 0, 'loss_exact': True,
+                           'sync': {'state': state}}
+    now = {'state': 'running', 'mode': 'preview', 'message': '', 'detail': '', 'pid': 1, 'session_dir': None,
+           'raw': {'t': time.time(), 'pid': 1, 'started_utc': '2026-12-26T10:00:00Z', 'hesai': lidar('ptp_locked'),
+                   'livox': lidar('ptp_synced')}}
+    monkeypatch.setattr(win.rigd, 'view', lambda: dict(now))
+    live = win.stack.widget(0)
+
+    def later(seconds, look=True):
+        moved[0] += seconds
+        if look:
+            scr.refresh()  # what the slow timer does
+            wait_until(lambda: not scr.busy)
+        now['raw'].update(t=time.time())
+        for k in ('hesai', 'livox'):
+            now['raw'][k].update({f: int(time.time() * 1e9) for f in ('last_rx_ns', 'points_last_rx_ns', 'imu_last_rx_ns')})
+        win.rigd.changed.emit(win.rigd.view())
+        win.refresh_steps()
+
+    def said(down):
+        recording_now = now['mode'] == 'record'
+        assert win.ptp_down() is down
+        assert ('shared clock not running' in win.status.text()) is down, win.status.text()
+        assert (win.steps.tiles[3].sub == 'Shared clock not running') is down, win.steps.tiles[3].sub
+        assert live.sync_warn.text() == (S_CLOCK[recording_now] if down else '')
+        assert ('clocks' in live.card.title.full) is down, live.card.title.full
+        assert (scr.hes_row.state == 'warn') is down
+
+    later(S.REPROBE_S)  # before the recording
+    said(True)
+    now.update(mode='record', session_dir='/x/2026-12-26_10-00-00_hall')
+    n = len(probes)
+    later(progress.STALE_PROBE_S + 5, look=False)  # no answer since: the last one stays
+    said(True)
+    up[0] = True
+    later(S.REPROBE_S)  # a newer answer replaces it
+    said(False)
+    up[0] = False
+    later(S.REPROBE_S)  # it dies during the recording
+    said(True)
+    later(progress.STALE_PROBE_S + 5, look=False)
+    said(True)
+    later(S.REPROBE_S)
+    said(True)
+    assert len(probes) == n  # nothing asked the Hesai beside the hidden recording
+    now.update(mode='preview', session_dir=None)
+    later(2, look=False)  # the recording has just stopped
+    said(True)
+    later(progress.STALE_PROBE_S + 5)  # the looks go on
+    said(True)
+    up[0] = True
+    later(S.REPROBE_S)
+    said(False)
+    monkeypatch.undo()
     win.close()

@@ -3,8 +3,9 @@
 
 Numbers come from rigd's status (Hesai offset, sync states, `rcvbuf_actual`) or from frames the live tap already
 delivers (frame skew); there is no second tap. The checks run in a worker with short timeouts (the lidars may be off).
-An answer older than `progress.STALE_PROBE_S` is not shown as current. Nothing here may disturb a recording: the fixes
-are off while one runs.
+An answer older than `progress.STALE_PROBE_S` is not shown as current, except that a shared clock known to be stopped
+stays so while a recording runs, until a newer answer. Nothing here may disturb a recording: the fixes are off while one
+runs.
 """
 import threading
 import time
@@ -30,7 +31,7 @@ TRACE_S = 300  # the offset trace shows the last 5 minutes
 SKEW_WINDOW_NS = 10_000_000_000
 SKEW_MAX_NS = 50_000_000  # half a frame: a farther Livox frame is not the match (an unsynced Livox stamps boot time)
 CHECK_EVERY_MS = 5000
-REPROBE_S = 10  # hidden: probe this often anyway, for the Sync step tile (only for ptp4l while the lidars are locked)
+REPROBE_S = 10  # hidden: look this often anyway, for the header and tiles (only for ptp4l when locked or recording)
 GAP_S = 2.5  # the trace is not joined across a longer pause (it samples once a second)
 SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 # a check's text starts with -> the row's name (system_checks words the text)
@@ -187,16 +188,18 @@ class History:
         self.fix_err = {}  # helper args -> why the last try failed
         self.later = None  # (rigd pid, words): a fix that waits for the sensors' next start
         self.pid = None  # the rigd run the frame times belong to
+        self.beside = lambda: False  # a recording runs (the screen says how to tell)
 
     def ptp_down(self):
-        """The newest current answer about ptp4l, from a probe or the local check, says it is not running."""
+        """The newest answer about ptp4l, from a probe or the local check, says it is not running, and it is current or a
+        recording runs: beside one, a fault that was seen is not forgotten for want of a newer look."""
         seen = [self.local] if self.local else []
         if self.res and self.res['ptp']:
             seen.append((self.res_at, self.res['ptp']['running']))
         if not seen:
             return False
         at, running = max(seen)
-        return not running and time.monotonic() - at <= progress.STALE_PROBE_S
+        return not running and (time.monotonic() - at <= progress.STALE_PROBE_S or self.beside())
 
 
 class OffsetTrace(QWidget):
@@ -296,6 +299,7 @@ class SyncScreen(QWidget):
         if not hasattr(win, 'sync_hist'):
             win.sync_hist = History()
         self.hist = win.sync_hist
+        self.hist.beside = lambda rigd=self.rigd: recording(rigd)  # not the screen: History must not keep it alive
         self.busy, self.again, self.token = False, False, object()
         self.hist.token = self.token  # the newest screen's: an older one, not yet deleted, takes no more answers
         self.hist.relay.done.connect(self.on_probed)  # Qt drops the connection with the screen
@@ -453,20 +457,21 @@ class SyncScreen(QWidget):
 
     # ---------------------------------------------------------------- system checks (worker)
     def refresh(self, force=False):
-        """Run the checks off the GUI thread (they may wait on a lidar that is off); one at a time. Hidden, never beside a
-        recording (the probe asks the Hesai over HTTP): every REPROBE_S all of them while the clocks are not locked, only
-        whether ptp4l still runs while they are."""
+        """Run the checks off the GUI thread (they may wait on a lidar that is off); one at a time. Hidden: every
+        REPROBE_S, all of them while the clocks are not locked, only whether ptp4l still runs while they are. Hidden beside
+        a recording, always only the latter (the full probe asks the Hesai over HTTP)."""
         if self.isVisible():
             self.win.ptp.refresh_role(self.show_role)  # the role comes from the root helper (pmc needs root)
         v, h, now = self.rigd.view(), self.hist, time.monotonic()
         hidden = not (force or self.isVisible())
-        if self.busy or not self.isVisible() and recording(self.rigd, v):
+        if self.busy:
             return
+        beside = not self.isVisible() and recording(self.rigd, v)
         locked = v['state'] == 'running' and all_synced(v['raw'])
-        if hidden:
+        if hidden or beside:
             if now - max(h.res_at, h.local[0] if h.local else 0.0) < REPROBE_S:
                 return
-            if locked:
+            if locked or beside:
                 self.busy = True
                 submit(Threads, h.relay.done, self.token, local_ptp)
                 return
