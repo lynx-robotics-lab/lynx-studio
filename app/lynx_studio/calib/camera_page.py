@@ -32,6 +32,7 @@ class CamState:
         self.how_open = self.numbers_open = self.live_open = False
         self.wanted, self.drop_before = False, []  # a solve asked for and not finished; what was dropped before it
         self.capturing = False  # a capture asked for and not finished
+        self.missed = None  # why the capture a waiting solve was behind gave no pose
 
 
 def mark(img, d):
@@ -68,10 +69,12 @@ class CamLidarPage(QWidget):
         self._done.connect(self.on_done)
         self.tap.frame.connect(self.on_frame)
         self.timer = QTimer(self, interval=100, timeout=self.poll)
+        if st.capturing and st.wanted:
+            st.drop = st.drop_before  # that solve is stopped below: the list must not call its poses dropped
         self.refresh()
         if st.capturing:  # asked on the screen this one replaced: whether its pose will be there can't be known
             if st.wanted:
-                st.drop, st.wanted = st.drop_before, False
+                st.wanted = False
                 self.say('The theme changed during a capture, so nothing was solved. Check the poses, capture again if '
                          'one is missing, then solve.', 'warn')
             else:
@@ -317,6 +320,7 @@ class CamLidarPage(QWidget):
         if self.st.wanted:
             self.say('The solve was dropped. Nothing was saved.', 'warn')
         self.queued, self.running, self.st.wanted, self.st.capturing = [], None, False, False
+        self.st.missed = None
 
     # ---------------------------------------------------------------- worker side (one job at a time)
     def detect(self, img, t):
@@ -348,14 +352,18 @@ class CamLidarPage(QWidget):
         if self.job_flow is not None and self.job_flow is not self.st.flow:
             pass  # for a camera, board or set of poses that has gone meanwhile
         elif tag == 'solve':
-            self.st.wanted = False
+            self.st.wanted, missed, self.st.missed = False, self.st.missed, None
             if isinstance(r, Exception):
                 self.st.drop = self.st.drop_before  # the result shown is still the one solved with these
                 self.say(str(r), 'warn')
+            elif missed:
+                self.say(f'Solved without the last capture: {missed}', 'warn')
             else:
                 self.say('Solved. Check the result, then use it.', 'ok')
         elif isinstance(r, Exception):
             self.say(plain_error(r), 'warn')
+            if tag == 'cap':
+                self.missed_capture(plain_error(r))
         else:
             img, d, cap = r
             if d is not None:
@@ -364,12 +372,19 @@ class CamLidarPage(QWidget):
                 p, why = cap
                 if p is None:
                     self.say(f'Not captured: {why}', 'warn')
+                    if tag == 'cap':
+                        self.missed_capture(why)
                 else:
                     self.say(f"Captured pose {len(self.st.flow.poses)}: {p['n_points']} lidar points on the board.", 'ok')
         if self.queued:
             tag, fn, args = self.queued.pop(0)
             self.run(tag, fn, *args)
         self.refresh()
+
+    def missed_capture(self, why):
+        """A Capture gave no pose: a solve waiting behind it says so with its result."""
+        if any(tag == 'solve' for tag, _, _ in self.queued):
+            self.st.missed = why
 
     def show_detection(self, img, d):
         f = self.st.flow

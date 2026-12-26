@@ -458,6 +458,29 @@ def test_solve_after_a_waiting_capture_runs_both_in_order(qapp, xdg, monkeypatch
     win.close()
 
 
+@pytest.mark.parametrize('failure', ('refused', 'broke'))
+def test_a_solve_behind_a_failed_capture_says_it_went_without_it(qapp, xdg, monkeypatch, failure):
+    win, scr, page = board_page(qapp, xdg, monkeypatch)
+    seven(page)
+
+    def capture(window=None):
+        if failure == 'broke':
+            raise ValueError('no lidar')
+        return None, 'no lidar'
+    monkeypatch.setattr(page.st.flow, 'capture', capture)
+    page.busy = True  # a detection is running
+    page.capture_b.click()
+    page.solve_b.click()
+    page.on_done(('det', (None, None, None)))
+    _wait(qapp, page)
+    assert page.status.text().startswith('Solved without the last capture: ') and 'no lidar' in page.status.text().lower()
+    assert page.st.flow.result
+    page.solve_b.click()  # the next solve has no capture to miss
+    _wait(qapp, page)
+    assert page.status.text() == 'Solved. Check the result, then use it.'
+    win.close()
+
+
 def test_a_camera_switched_during_a_detection(qapp, xdg, monkeypatch):
     win, scr, page = board_page(qapp, xdg, monkeypatch)
     f = page.st.flow
@@ -519,9 +542,11 @@ def test_a_theme_change_during_a_capture_does_not_solve_without_it(qapp, xdg, mo
     monkeypatch.setattr(flow, 'solve', lambda drop=(): solved.append(1))
     page.busy = not running  # else the capture itself is in the worker at the change
     page.capture_b.click()
-    page.solve_b.click()
+    page.solve([0])  # Drop outliers, say: a solve without pose 1
+    assert ', dropped' in page.poses_l.text()
     win.build('White')
     new = win.stack.widget(2).cam_page
+    assert ', dropped' not in new.poses_l.text()  # that solve was stopped: nothing is dropped
     gate.set()
     _wait(qapp, new)
     _wait(qapp, page)

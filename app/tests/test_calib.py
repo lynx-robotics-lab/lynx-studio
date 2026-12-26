@@ -531,6 +531,17 @@ def test_a_change_by_hand_after_a_half_saved_accept_is_not_called_in_use(qapp, x
     for said in (scr.status.text(), scr.actions.sub.full):
         assert 'Nothing of this change is in use yet' in said and 'Earlier calibrations' not in said
     assert scr.actions.title.full == 'Use the new alignment?' and not scr.status.isHidden()
+    first = saved_file(xdg)
+    scr.reject_b.click()  # keep the old one: that is the first save, which is in use
+    said = scr.status.text()
+    assert 'Nothing was saved' not in said and 'unchanged' not in said
+    assert 'change by hand was dropped' in said and 'saved before it is in use' in said
+    assert 'not listed in Earlier calibrations' in said
+    assert saved_file(xdg) == first and scr.st.run is None and win.tap.extrinsic == calibration.load_latest()
+    result(scr, 0.61, 0.16)  # a later result, discarded, is again just that
+    scr.st.half = False  # what the run that brings one does
+    scr.reject_b.click()
+    assert scr.status.text() == 'Nothing was saved. The calibration in use is unchanged.'
     win.close()
 
 

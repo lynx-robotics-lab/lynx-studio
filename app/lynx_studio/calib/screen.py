@@ -96,6 +96,7 @@ class State:
         self.reading, self.read = False, None  # a segment is being read, into this `Box`
         self.source_of_run = None  # 'live' or 'replay <name>', as the run was started
         self.unlisted = None  # why the result now in use is missing from the earlier calibrations
+        self.half = False  # that result is being changed by hand: the change can be dropped, the save cannot
         self.tuning = False  # "Adjust by hand" is on
         self.progress, self.msg = (0.0, ''), ('', None)  # (fraction, text); (text, colour token) when idle
         self.run = self.cand = self.cur = self.tree = None  # result dict, candidate extrinsic, extrinsic it was run against
@@ -449,7 +450,7 @@ class CalibScreen(QWidget):
             elif ev[0] == 'done':
                 st.job = None
                 st.run, st.cand, st.tuned = ev[1], {k: ev[1][k] for k in engine.KEYS}, False
-                st.run['source'], st.unlisted = st.source_of_run, None
+                st.run['source'], st.unlisted, st.half = st.source_of_run, None, False
                 st.tree = cKDTree(ev[1]['hesai'])
                 self.say('Done. Nothing changes until you accept.', 'ok')
                 self.refresh(new_values=True)
@@ -465,7 +466,7 @@ class CalibScreen(QWidget):
         if self.st.cand is None or self._setting:
             return
         if self.st.unlisted:  # a change to what is in use is a new candidate, compared with it
-            self.st.cur, self.st.unlisted = calibration.load_latest(), None
+            self.st.cur, self.st.unlisted, self.st.half = calibration.load_latest(), None, True
             self.st.run['current_fitness'] = fitness(self.st.run['livox'], self.st.tree, to_T(self.st.cur))[0]
             self.say('Changed by hand. Nothing of this change is in use yet.', 'warn')
         self.st.cand[key] = value
@@ -492,7 +493,7 @@ class CalibScreen(QWidget):
             self.say(f'Could not save the calibration: {e}', 'warn')
             return self.refresh()
         st.run = st.cand = st.tree = st.unlisted = None
-        st.cur, st.tuned = saved, False
+        st.cur, st.tuned, st.half = saved, False, False
         self.say('Saved. The Record view and Review (latest) now use it.', 'ok')
         self.use(saved)
 
@@ -506,9 +507,14 @@ class CalibScreen(QWidget):
         self.win.refresh_steps()
 
     def reject(self):
-        kept = self.st.unlisted
+        kept, half = self.st.unlisted, self.st.half
         self.st.run = self.st.cand = self.st.tree = self.st.unlisted = None
-        if kept:
+        self.st.half = False
+        if half and not kept:
+            self.st.cur = calibration.load_latest()
+            self.say('The change by hand was dropped. The result you saved before it is in use. It is not listed in '
+                     'Earlier calibrations.', 'warn')
+        elif kept:
             self.st.cur = calibration.load_latest()
             self.say('In use. It is not listed in Earlier calibrations.', 'warn')
         else:
