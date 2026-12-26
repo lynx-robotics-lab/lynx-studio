@@ -29,7 +29,8 @@ class CamState:
         self.serial = self.flow = self.liv = self.hes = None  # newest Livox / Hesai frame (both in the Livox frame), for the overlay
         self.hesai, self.overlay, self.auto = False, True, True
         self.drop, self.next_try, self.msg = [], 0.0, ('', None)
-        self.how_open = self.numbers_open = False
+        self.how_open = self.numbers_open = self.live_open = False
+        self.wanted, self.drop_before = False, []  # a solve asked for and not finished; what was dropped before it
 
 
 def mark(img, d):
@@ -52,7 +53,8 @@ class CamLidarPage(QWidget):
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
         self.busy, self.seq, self.img_t = False, None, 0.0
-        self.solving, self.queued, self.no_image = False, None, True
+        self.queued, self.running, self.job_flow = [], None, None  # clicks waiting; the job's tag and flow
+        self.no_image = True
         self.image, self.cov = CamImage(), CoverageView()
         lay = V(self.image, self.cov, spacing=10, margins=(0, 0, 0, 0))
         lay.setStretch(0, 1)
@@ -66,6 +68,12 @@ class CamLidarPage(QWidget):
         self.tap.frame.connect(self.on_frame)
         self.timer = QTimer(self, interval=100, timeout=self.poll)
         self.refresh()
+        if st.wanted and st.flow:  # a theme change replaced the screen that was asked: solve here
+            self.solve(st.drop)
+
+    @property
+    def solving(self):
+        return self.running == 'solve' or any(tag == 'solve' for tag, _, _ in self.queued)
 
     def build_pane(self, serials):
         st = self.st
@@ -109,8 +117,9 @@ class CamLidarPage(QWidget):
         self.poses_l.setTextFormat(Qt.PlainText)
         self.advice = L('', 'meta', wrap=True)
         self.clear_b = btn('Clear poses', 'quiet', 'trash')
+        self.more_b = btn('Capture', tip='Take another pose')  # the bar's Capture, once a result has the bar
         poses = QWidget()
-        poses.setLayout(V(L('Poses', 'h'), self.advice, self.poses_l, H(self.clear_b, None), spacing=6,
+        poses.setLayout(V(L('Poses', 'h'), self.advice, self.poses_l, H(self.more_b, self.clear_b, None), spacing=6,
                           margins=(0, 0, 0, 0)))
         how = steps('Trim the print to the pattern edge and mount it flat on a backing of that size: the lidar finds it '
                     'by its size.',
@@ -124,10 +133,17 @@ class CamLidarPage(QWidget):
         cam.itemAt(1).layout().setStretch(0, 1)
         col.addWidget(self.head)
         col.addLayout(cam)
-        for w in (self.status, self.results, self.numbers, live, poses, self.auto_c, self.hes_c, self.ov_c, self.how):
+        # the figures of the board in view: in the column while collecting, folded under the result once there is one
+        self.live, self.live_slot, live_body = live, QWidget(), QWidget()
+        self.live_slot.setLayout(V(live, spacing=0, margins=(0, 0, 0, 0)))
+        live_body.setLayout(V(spacing=0, margins=(0, 0, 0, 0)))
+        self.live_disc = disclosure('Board in view now', live_body)
+        for w in (self.status, self.results, self.numbers, self.live_disc, self.live_slot, poses, self.auto_c,
+                  self.hes_c, self.ov_c, self.how):
             col.addWidget(w)
         col.addStretch(1)
-        self.live_rows = live
+        self.live_disc.set_open(st.live_open)
+        self.live_disc.button.toggled.connect(lambda on: setattr(st, 'live_open', on))
         self.how.set_open(st.how_open)
         self.numbers.set_open(st.numbers_open)
         self.how.button.toggled.connect(lambda on: setattr(st, 'how_open', on))
@@ -146,7 +162,8 @@ class CamLidarPage(QWidget):
         self.accept_b = btn('Use it', 'primary', 'check', large=True, tip='Save this camera alignment to calibration.json')
         bar.add(self.way.button, self.capture_b, self.solve_b, self.drop_b, self.reject_b, self.accept_b)
         st = self.st
-        self.capture_b.clicked.connect(lambda: self.run('cap', self.capture))
+        for b in (self.capture_b, self.more_b):
+            b.clicked.connect(lambda: self.run('cap', self.capture))
         self.solve_b.clicked.connect(lambda: self.solve(st.drop))
         self.drop_b.clicked.connect(lambda: self.solve(sorted(set(st.drop) | set(st.flow.result['outliers']))))
         self.accept_b.clicked.connect(self.accept)
@@ -171,7 +188,8 @@ class CamLidarPage(QWidget):
             return
         if self.st.serial is not None:
             CF.full_res(self.st.serial, False)
-        self.st.serial, self.st.flow, self.queued, self.solving = serial, None, None, False
+        self.st.serial, self.st.flow = serial, None
+        self.drop_queued()
         self.no_image = True
         self.image.set_image(None, f'ZED {serial}: waiting for its image')
         for row in self.seen.values():
@@ -203,14 +221,16 @@ class CamLidarPage(QWidget):
 
     def edit_board(self):
         if BoardDialog(self, self.settings).exec() == QDialog.Accepted:
-            self.st.flow, self.queued, self.solving = None, None, False  # a new board starts a new set of poses
+            self.st.flow = None  # a new board starts a new set of poses
+            self.drop_queued()
             self.refresh()
 
     def clear(self):
         if self.st.flow:
             f = self.st.flow
             self.st.flow = CF.Flow(f.spec, f.K, f.size, CF.saved_T(self.st.serial), f.T_lh)
-        self.st.drop, self.queued = [], None
+        self.st.drop = []
+        self.drop_queued()
         self.say('Poses cleared.')
         self.refresh()
 
@@ -267,19 +287,22 @@ class CamLidarPage(QWidget):
         self.run('det', self.detect, img, time.monotonic())
 
     def run(self, tag, fn, *args):
-        """One job at a time. A detection runs all the while: a click that meets one is kept for when it is done."""
+        """One job at a time. A detection runs all the while: a click that meets one waits its turn, in click order."""
         if not self.st.flow:
             return
         if self.busy:
-            if tag != 'det':
-                self.queued = (tag, fn, args)
-                self.solving = self.solving or tag == 'solve'
+            if tag != 'det' and all(t != tag for t, _, _ in self.queued):
+                self.queued.append((tag, fn, args))
                 self.refresh()
             return
-        self.busy, self.solving = True, tag == 'solve'
+        self.busy, self.running, self.job_flow = True, tag, self.st.flow
         if tag != 'det':
             self.refresh()
         submit(self.pool, self._done, tag, fn, *args)
+
+    def drop_queued(self):
+        """The poses these clicks were for are gone."""
+        self.queued, self.running, self.st.wanted = [], None, False
 
     # ---------------------------------------------------------------- worker side (one job at a time)
     def detect(self, img, t):
@@ -302,14 +325,21 @@ class CamLidarPage(QWidget):
 
     # ---------------------------------------------------------------- results
     def on_done(self, msg):
+        if self.win.stack.widget(2).cam_page is not self:  # replaced by a theme change: the new page carries on
+            return
         tag, r = msg
-        self.busy = False
-        if tag == 'solve':
-            self.solving = False
-        if isinstance(r, Exception):
-            self.say(plain_error(r) if tag != 'solve' else str(r), 'warn')
+        self.busy, self.running = False, None
+        if self.job_flow is not None and self.job_flow is not self.st.flow:
+            pass  # for a camera, board or set of poses that has gone meanwhile
         elif tag == 'solve':
-            self.say('Solved. Check the result, then use it.', 'ok')
+            self.st.wanted = False
+            if isinstance(r, Exception):
+                self.st.drop = self.st.drop_before  # the result shown is still the one solved with these
+                self.say(str(r), 'warn')
+            else:
+                self.say('Solved. Check the result, then use it.', 'ok')
+        elif isinstance(r, Exception):
+            self.say(plain_error(r), 'warn')
         else:
             img, d, cap = r
             if d is not None:
@@ -320,9 +350,8 @@ class CamLidarPage(QWidget):
                     self.say(f'Not captured: {why}', 'warn')
                 else:
                     self.say(f"Captured pose {len(self.st.flow.poses)}: {p['n_points']} lidar points on the board.", 'ok')
-        queued, self.queued = self.queued, None
-        if queued:
-            tag, fn, args = queued
+        if self.queued:
+            tag, fn, args = self.queued.pop(0)
             self.run(tag, fn, *args)
         self.refresh()
 
@@ -342,9 +371,12 @@ class CamLidarPage(QWidget):
         self.image.set_image(img, ('Board found' if d['ok'] else f"Board: {d['reason']}") + later)
 
     def solve(self, drop):
+        if not self.st.wanted:
+            self.st.drop_before = self.st.drop
         self.st.drop = list(drop)
         self.say('Solving…')
         if self.st.flow:
+            self.st.wanted = True
             self.run('solve', self.st.flow.solve, self.st.drop)
 
     def accept(self):
@@ -390,26 +422,31 @@ class CamLidarPage(QWidget):
         self.poses_l.setText('\n'.join(lines) if lines else 'No poses yet')
         cov = f.coverage() if f else None
         self.cov.set_coverage(cov)
-        advice = cov['advice'] if cov else 'Waiting for the camera…'
+        advice = cov['advice'] if cov else 'Waiting for the camera…' if self.no_image else 'Getting the camera ready…'
         self.advice.setText(advice[:1].upper() + advice[1:])
         tint(self.advice, 'ok' if cov and cov['can_solve'] else None)
         sp = self.spec()
         self.board_l.setText(f'{sp.squares_x} × {sp.squares_y} squares of {sp.square_mm:g}\u00a0mm, {self.settings.board_paper}')
         res = f.result if f else None
         ready = bool(cov and cov['can_solve'])
-        self.capture_b.setEnabled(bool(f) and not self.solving)
+        for b in (self.capture_b, self.more_b):
+            b.setEnabled(bool(f) and not self.solving)
         self.clear_b.setEnabled(bool(poses) and not self.solving)
         self.solve_b.setEnabled(ready and not self.solving)
         self.accept_b.setEnabled(res is not None and not self.solving)
         self.reject_b.setEnabled(res is not None and not self.solving)
-        self.drop_b.setEnabled(bool(res and res['outliers']))
+        self.drop_b.setEnabled(bool(res and res['outliers']) and not self.solving)
         self.refresh_figures(res)
         self.refresh_step(poses, ready, res)
 
     def refresh_figures(self, res):
         self.results.setVisible(res is not None)
         self.numbers.setVisible(res is not None)
-        self.live_rows.setVisible(res is None)
+        home = self.live_disc.widget if res is not None else self.live_slot
+        if self.live.parentWidget() is not home:
+            home.layout().addWidget(self.live)
+        self.live_slot.setVisible(res is None)
+        self.live_disc.setVisible(res is not None)
         if res is None:
             self.res_l.setText('Solve needs 6 poses tilted both ways; 15–30 spread over the maps is better.')
             return
@@ -433,6 +470,7 @@ class CamLidarPage(QWidget):
     def refresh_step(self, poses, ready, res):
         """The headline, the bar and which of its buttons is the main one: the step the calibration is at."""
         st, n = self.st, len(poses)
+        readying = st.flow is None and not self.no_image  # the preview runs; intrinsics or full size are not here
         waiting = st.flow is None or (self.no_image and res is None and not ready)
         way = None
         if st.serial is None:
@@ -452,6 +490,9 @@ class CamLidarPage(QWidget):
             if new > 0:
                 head = head[0], head[1], f"{new} pose{'s were' if new > 1 else ' was'} taken after this solve: solve again to include {'them' if new > 1 else 'it'}."
             bar = 'Use this camera alignment?', 'Nothing changes until you accept.'
+        elif readying:
+            head = 'none', 'Getting the camera ready', 'Waiting for its calibration data and full resolution.'
+            bar = 'Getting the camera ready', 'Capture works once it is.'
         elif waiting:
             head = 'none', 'Waiting for the camera', 'Start the preview on the Record screen with this camera.'
             bar, way = ('Waiting for the camera', 'Capture works once its image is here.'), ('Go to Record', 0)
@@ -464,11 +505,16 @@ class CamLidarPage(QWidget):
             bar = 'Capture the board', ('Hold it still for a second: auto-capture takes the pose.' if st.auto else
                                         'Hold it still, then press Capture.')
         self.head.set(*head)
-        if res is not None and st.msg[1] == 'warn':
+        if res is not None and st.msg[0].startswith('Could not save'):
             bar = bar[0], st.msg[0]  # a failed save, said where the button is
         self.bar.set_text(*bar)
         self.way.lead(*(way or (None,)))
-        set_role(self.capture_b, 'primary' if res is None and not ready else 'quiet' if res is not None else 'outline')
+        set_role(self.capture_b, 'primary' if not ready else 'outline')
+        self.capture_b.setVisible(res is None)  # with a result the bar is full: the pane's button takes over
+        self.more_b.setVisible(res is not None)
+        odd = bool(res and res['outliers'])  # the filled button is the safer choice
+        set_role(self.drop_b, 'primary' if odd else 'outline')
+        set_role(self.accept_b, 'outline' if odd else 'primary', 'check')
         set_role(self.solve_b, 'primary' if ready and res is None else 'quiet')
         self.solve_b.setText('Solve again' if res is not None else 'Solve')
         self.solve_b.setVisible(ready or res is not None)

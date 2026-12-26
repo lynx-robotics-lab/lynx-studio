@@ -377,3 +377,125 @@ def test_camera_page_without_a_camera_leads_to_connect(qapp, xdg):
     page.way.button.click()
     assert win.stack.currentIndex() == 4
     win.close()
+
+
+# ---------------------------------------------------------------- fix round 1
+def seven(page, bad=None):
+    """Seven good poses in the flow (`bad`: one whose lidar points are off by 5 %)."""
+    rng = np.random.default_rng(2)
+    for k, (yaw, pitch, c) in enumerate(((25, 20, 1.6), (30, 0, 2.2), (-30, 0, 2.0), (0, 30, 2.3), (0, -30, 2.2),
+                                         (25, 25, 2.4), (-25, -25, 1.8))):
+        R1, t1 = pose(yaw, pitch, 0, (0.1, 0, c))
+        pts = lidar_cloud(R1, t1, rng, 400)[:400]
+        page.st.flow.poses.append({'R': R1, 't': t1, 'points': pts * 1.05 if k == bad else pts, 'n_points': 400,
+                                   'rings': None})
+    page.refresh()
+
+
+def board_page(qapp, xdg, monkeypatch):
+    R0, t0 = pose(25, 20, 0, (0.1, -0.1, 1.5))
+    win, scr, page, _ = calib_page(qapp, xdg, monkeypatch, cv2.cvtColor(render(R0, t0), cv2.COLOR_GRAY2BGR))
+    page.st.auto = False
+    page.auto_c.setChecked(False)
+    win.show()
+    win.go(2)
+    scr.set_mode(1)
+    page.timer.stop()  # the test drives it
+    page.poll()
+    _wait(qapp, page)
+    assert page.st.flow is not None
+    return win, scr, page
+
+
+def bar_buttons(page):
+    return [b for b in (page.way.button, page.capture_b, page.solve_b, page.drop_b, page.reject_b, page.accept_b)
+            if not b.isHidden()]
+
+
+def test_a_board_result_with_outliers_leads_to_dropping_them(qapp, xdg, monkeypatch):
+    win, scr, page = board_page(qapp, xdg, monkeypatch)
+    seven(page, bad=3)
+    page.solve_b.click()
+    _wait(qapp, page)
+    assert page.st.flow.result['outliers']
+    shown = bar_buttons(page)
+    assert [b.text() for b in shown if b.objectName() == 'primary'] == ['Drop outliers'] and len(shown) <= 4
+    assert page.accept_b.isEnabled() and page.accept_b in shown
+    assert not page.more_b.isHidden() and page.more_b.text() == 'Capture' and page.capture_b.isHidden()
+    # the detection figures stay readable while capturing goes on
+    page.live_disc.button.click()
+    page.poll()
+    _wait(qapp, page)
+    assert page.r_corners.isVisibleTo(page.pane) and page.r_corners.text() == '24 of 24'
+    n = len(page.st.flow.poses)
+    page.more_b.click()
+    _wait(qapp, page)
+    assert page.status.text().startswith(('Captured pose', 'Not captured')) and n <= len(page.st.flow.poses)
+    assert page.bar.sub.full == 'Nothing changes until you accept.'  # only a failed save takes this line
+    page.busy = True
+    page.drop_b.click()
+    assert not page.drop_b.isEnabled()
+    page.busy = False
+    win.close()
+
+
+def test_solve_after_a_waiting_capture_runs_both_in_order(qapp, xdg, monkeypatch):
+    win, scr, page = board_page(qapp, xdg, monkeypatch)
+    seven(page)
+    done = []
+    flow = page.st.flow
+    monkeypatch.setattr(flow, 'capture', lambda window=None: done.append('capture') or (None, 'no lidar'))
+    solve = flow.solve
+    monkeypatch.setattr(flow, 'solve', lambda drop=(): done.append('solve') or solve(drop))
+    page.busy = True  # a detection is running
+    page.capture_b.click()
+    page.solve_b.click()
+    assert not page.solve_b.isEnabled()
+    page.on_done(('det', (None, None, None)))
+    _wait(qapp, page)
+    assert done == ['capture', 'solve'] and flow.result
+    win.close()
+
+
+def test_a_camera_switched_during_a_detection(qapp, xdg, monkeypatch):
+    win, scr, page = board_page(qapp, xdg, monkeypatch)
+    f = page.st.flow
+    img = cv2.cvtColor(render(*pose(25, 20, 0, (0.1, -0.1, 1.5))), cv2.COLOR_GRAY2BGR)
+    d = F.detect(img, f.spec, f.K)
+    import threading
+    gate = threading.Event()
+    monkeypatch.setattr(page, 'detect', lambda im, t: gate.wait(10) and (im, d, None))
+    page.poll()
+    assert page.busy
+    errors = []
+    monkeypatch.setattr('sys.excepthook', lambda *a: errors.append(a[1]))
+    page.set_camera(32957408)
+    gate.set()
+    _wait(qapp, page)
+    assert not errors and not page.busy and page.r_corners.text() == 'Not yet'
+    win.close()
+
+
+def test_a_theme_change_does_not_lose_a_waiting_solve(qapp, xdg, monkeypatch):
+    win, scr, page = board_page(qapp, xdg, monkeypatch)
+    seven(page)
+    page.busy = True
+    page.solve_b.click()
+    win.build('White')
+    new = win.stack.widget(2).cam_page
+    _wait(qapp, new)
+    assert new is not page and new.head.title_l.text() != 'Solving…' and new.st.flow.result
+    assert new.accept_b.isEnabled()
+    win.close()
+
+
+def test_a_running_preview_without_intrinsics_is_not_told_to_start(qapp, xdg, monkeypatch):
+    R0, t0 = pose(25, 20, 0, (0.1, -0.1, 1.5))
+    win, scr, page, _ = calib_page(qapp, xdg, monkeypatch, cv2.cvtColor(render(R0, t0), cv2.COLOR_GRAY2BGR))
+    monkeypatch.setattr(F, 'zed_intrinsics', lambda serial: None)
+    win.go(2)
+    scr.set_mode(1)
+    page.poll()
+    assert page.head.title_l.text() == 'Getting the camera ready' and page.way.button.isHidden()
+    assert 'Start the preview' not in page.head.sub_l.text() + page.bar.sub.full
+    win.close()
