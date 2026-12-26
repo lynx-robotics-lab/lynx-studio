@@ -203,7 +203,7 @@ def test_live_frames_are_collected_with_the_extrinsic_undone(qapp, xdg, hesai_fr
     assert np.allclose(liv[:500], raw, atol=1e-6)  # the fused points were mapped back to the raw Livox frame
     win.tap.source = 1  # Hesai only: refuses, with a reason
     scr.run_btn.click()
-    assert scr.st.collect is None and 'Fused' in scr.status.text()
+    assert scr.st.collect is None and 'Both lidars' in scr.status.text()
     win.close()
 
 
@@ -391,7 +391,7 @@ def test_what_a_run_needs_is_said_before_start_with_the_way_there(qapp, xdg, mon
     assert scr.actions.sub.full == 'Hold the rig still for about 5 seconds, then start.'
     win.tap.source = 1
     scr.poll()
-    assert not scr.run_btn.isEnabled() and 'Fused' in scr.actions.sub.full
+    assert not scr.run_btn.isEnabled() and 'Both lidars' in scr.actions.sub.full
     win.close()
 
 
@@ -512,6 +512,25 @@ def test_a_save_that_reached_the_file_but_not_the_list_is_told_truly(qapp, xdg, 
     monkeypatch.setattr(calibration, '_write', real)
     scr.accept_b.click()
     assert scr.st.run is None and len(calibration.history()) == 1 and scr.now.title.text() == 'Now'
+    win.close()
+
+
+def test_a_change_by_hand_after_a_half_saved_accept_is_not_called_in_use(qapp, xdg, monkeypatch):
+    from lynx_studio import calibration
+    win, scr = build(qapp, xdg)
+    result(scr, 0.61, 0.16)
+    real = calibration._write
+
+    def no_history(path, obj):
+        if path.parent.name == 'calibrations':
+            raise OSError('disk full')
+        real(path, obj)
+    monkeypatch.setattr(calibration, '_write', no_history)
+    scr.accept_b.click()
+    scr.spins['yaw'].setValue(scr.spins['yaw'].value() + 1)
+    for said in (scr.status.text(), scr.actions.sub.full):
+        assert 'Nothing of this change is in use yet' in said and 'Earlier calibrations' not in said
+    assert scr.actions.title.full == 'Use the new alignment?' and not scr.status.isHidden()
     win.close()
 
 

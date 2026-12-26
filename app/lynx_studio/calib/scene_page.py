@@ -501,7 +501,8 @@ class ScenePage(QWidget):
             if st.msg[1] == 'warn' and st.msg[0].startswith('Could not save'):
                 bar = bar[0], st.msg[0]
         elif n:
-            head = 'none', 'Ready to solve', ('Depth is off, so no more views can be captured. Solve with what you have.'
+            why = "The camera isn't running" if self.depth is None else 'Depth is off'
+            head = 'none', 'Ready to solve', (f'{why}, so no more views can be captured. Solve with what you have.'
                                               if off else 'One view works. A second, with the scene changed, is stronger.'
                                               if n < 2 else f'{n} views.')
             bar = 'Solve the alignment?', 'Nothing is saved until you use the result.'

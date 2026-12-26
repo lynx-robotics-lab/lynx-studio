@@ -344,7 +344,7 @@ class CalibScreen(QWidget):
             if self.win.rigd.view()['state'] != 'running':
                 return "The sensors aren't running. Start them on the Record screen.", 'Go to Record', 0
             if self.tap.source != FUSED:
-                return 'The view shows only one lidar. Set the Record view to Fused.', 'Go to Record', 0
+                return 'The view shows only one lidar. Set the Record view to Both lidars.', 'Go to Record', 0
         elif self.ix is None:
             return 'No recording is open. Open one in Review.', 'Go to Review', 1
         elif not self.ix.hesai or 'livox_points' not in self.ix.host:
@@ -467,6 +467,7 @@ class CalibScreen(QWidget):
         if self.st.unlisted:  # a change to what is in use is a new candidate, compared with it
             self.st.cur, self.st.unlisted = calibration.load_latest(), None
             self.st.run['current_fitness'] = fitness(self.st.run['livox'], self.st.tree, to_T(self.st.cur))[0]
+            self.say('Changed by hand. Nothing of this change is in use yet.', 'warn')
         self.st.cand[key] = value
         self.st.tuned = True
         self.refresh()

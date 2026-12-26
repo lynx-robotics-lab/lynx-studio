@@ -31,6 +31,7 @@ class CamState:
         self.drop, self.next_try, self.msg = [], 0.0, ('', None)
         self.how_open = self.numbers_open = self.live_open = False
         self.wanted, self.drop_before = False, []  # a solve asked for and not finished; what was dropped before it
+        self.capturing = False  # a capture asked for and not finished
 
 
 def mark(img, d):
@@ -68,7 +69,16 @@ class CamLidarPage(QWidget):
         self.tap.frame.connect(self.on_frame)
         self.timer = QTimer(self, interval=100, timeout=self.poll)
         self.refresh()
-        if st.wanted and st.flow:  # a theme change replaced the screen that was asked: solve here
+        if st.capturing:  # asked on the screen this one replaced: whether its pose will be there can't be known
+            if st.wanted:
+                st.drop, st.wanted = st.drop_before, False
+                self.say('The theme changed during a capture, so nothing was solved. Check the poses, capture again if '
+                         'one is missing, then solve.', 'warn')
+            else:
+                self.say('The theme changed during a capture. Check the poses, and capture again if one is missing.',
+                         'warn')
+            st.capturing = False
+        elif st.wanted and st.flow:  # a theme change replaced the screen that was asked: solve here
             self.solve(st.drop)
 
     @property
@@ -290,6 +300,8 @@ class CamLidarPage(QWidget):
         """One job at a time. A detection runs all the while: a click that meets one waits its turn, in click order."""
         if not self.st.flow:
             return
+        if tag == 'cap':
+            self.st.capturing = True
         if self.busy:
             if tag != 'det' and all(t != tag for t, _, _ in self.queued):
                 self.queued.append((tag, fn, args))
@@ -302,7 +314,9 @@ class CamLidarPage(QWidget):
 
     def drop_queued(self):
         """The poses these clicks were for are gone."""
-        self.queued, self.running, self.st.wanted = [], None, False
+        if self.st.wanted:
+            self.say('The solve was dropped. Nothing was saved.', 'warn')
+        self.queued, self.running, self.st.wanted, self.st.capturing = [], None, False, False
 
     # ---------------------------------------------------------------- worker side (one job at a time)
     def detect(self, img, t):
@@ -329,6 +343,8 @@ class CamLidarPage(QWidget):
             return
         tag, r = msg
         self.busy, self.running = False, None
+        if tag == 'cap' and all(t != 'cap' for t, _, _ in self.queued):
+            self.st.capturing = False
         if self.job_flow is not None and self.job_flow is not self.st.flow:
             pass  # for a camera, board or set of poses that has gone meanwhile
         elif tag == 'solve':

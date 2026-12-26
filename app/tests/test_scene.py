@@ -349,6 +349,17 @@ def test_no_camera_status_is_not_called_depth_off(qapp, xdg, monkeypatch):
     win.close()
 
 
+def test_views_with_no_camera_status_are_not_called_depth_off(qapp, xdg, monkeypatch):
+    win, page = scene_screen(qapp, monkeypatch, {})
+    page.st.views = [VIEW]
+    page.refresh()
+    assert page.head.title_l.text() == 'Ready to solve'
+    assert "The camera isn't running" in page.head.sub_l.text() and 'Depth is off' not in page.head.sub_l.text()
+    assert [b.text() for b in shown(page) if b.objectName() == 'primary'] == ['Solve'] and page.solve_b.isEnabled()
+    assert page.way.button.text() == 'Go to Record' and not page.capture_b.isEnabled()
+    win.close()
+
+
 def test_a_double_click_neither_solves_after_use_it_nor_cancels_the_solve(qapp, xdg, monkeypatch, double_click):
     from lynx_studio.calib import scene_page as P
 

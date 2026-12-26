@@ -1,6 +1,7 @@
 """Camera–lidar workflow (calib/camlidar_flow.py): ChArUco pose from a rendered image, stillness, coverage, the whole
 capture -> solve -> save path on synthetic data, and calibration.json keeping the lidar extrinsic."""
 import json
+import time
 
 import cv2
 import numpy as np
@@ -486,6 +487,84 @@ def test_a_theme_change_does_not_lose_a_waiting_solve(qapp, xdg, monkeypatch):
     _wait(qapp, new)
     assert new is not page and new.head.title_l.text() != 'Solving…' and new.st.flow.result
     assert new.accept_b.isEnabled()
+    win.close()
+
+
+def test_a_camera_or_board_change_during_a_solve_says_it_was_dropped(qapp, xdg, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+    from lynx_studio.calib import camera_page as C
+    win, scr, page = board_page(qapp, xdg, monkeypatch)
+    monkeypatch.setattr(C.BoardDialog, 'exec', lambda self: QDialog.Accepted)
+    for change in (page.edit_board, lambda: page.set_camera(32957408)):
+        page.busy = False
+        page.st.flow = F.Flow(page.spec(), np.eye(3), (640, 480), None, None)
+        seven(page)
+        page.busy = True  # a detection is running
+        page.solve_b.click()
+        assert page.status.text() == 'Solving…'
+        change()
+        assert 'Solving' not in page.status.text() and 'solve was dropped' in page.status.text()
+        assert not page.status.isHidden()
+    page.busy = False
+    win.close()
+
+
+@pytest.mark.parametrize('running', (False, True))
+def test_a_theme_change_during_a_capture_does_not_solve_without_it(qapp, xdg, monkeypatch, running):
+    import threading
+    win, scr, page = board_page(qapp, xdg, monkeypatch)
+    seven(page)
+    flow, gate, solved = page.st.flow, threading.Event(), []
+    monkeypatch.setattr(flow, 'capture', lambda window=None: gate.wait(10) and (None, 'no lidar'))
+    monkeypatch.setattr(flow, 'solve', lambda drop=(): solved.append(1))
+    page.busy = not running  # else the capture itself is in the worker at the change
+    page.capture_b.click()
+    page.solve_b.click()
+    win.build('White')
+    new = win.stack.widget(2).cam_page
+    gate.set()
+    _wait(qapp, new)
+    _wait(qapp, page)
+    assert new is not page and not solved and not new.solving
+    assert 'nothing was solved' in new.status.text() and 'capture' in new.status.text() and new.solve_b.isEnabled()
+    win.close()
+
+
+def test_a_finished_capture_does_not_drop_a_waiting_solve_at_a_theme_change(qapp, xdg, monkeypatch):
+    win, scr, page = board_page(qapp, xdg, monkeypatch)
+    seven(page)
+    monkeypatch.setattr(page.st.flow, 'capture', lambda window=None: (None, 'no lidar'))
+    page.capture_b.click()
+    _wait(qapp, page)
+    page.busy = True
+    page.solve_b.click()
+    win.build('White')
+    new = win.stack.widget(2).cam_page
+    _wait(qapp, new)
+    assert new.st.flow.result
+    win.close()
+
+
+def test_a_second_capture_still_counts_after_the_first_is_done(qapp, xdg, monkeypatch):
+    import threading
+    win, scr, page = board_page(qapp, xdg, monkeypatch)
+    seven(page)
+    turn, began, solved = threading.Semaphore(0), [], []
+    monkeypatch.setattr(page.st.flow, 'capture',
+                        lambda window=None: began.append(1) or turn.acquire(timeout=10) and (None, 'no lidar'))
+    monkeypatch.setattr(page.st.flow, 'solve', lambda drop=(): solved.append(1))
+    page.capture_b.click()
+    page.capture_b.click()  # waits its turn behind the first
+    page.solve_b.click()
+    turn.release()
+    t0 = time.monotonic()
+    while len(began) < 2 and time.monotonic() - t0 < 10:
+        qapp.processEvents()
+    win.build('White')
+    new = win.stack.widget(2).cam_page
+    turn.release()
+    _wait(qapp, new)
+    assert len(began) == 2 and not solved and 'nothing was solved' in new.status.text()
     win.close()
 
 
