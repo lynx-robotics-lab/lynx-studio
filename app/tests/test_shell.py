@@ -303,3 +303,13 @@ def test_live_side_pane_is_narrower_under_1400_and_nothing_in_it_is_cut(qapp, xd
     assert area.widget().minimumSizeHint().width() <= area.viewport().width()
     win.close()
 
+
+
+def test_a_held_record_key_records_once(qapp, xdg):
+    from PySide6.QtGui import QShortcut
+    from lynx_studio.main_window import MainWindow
+    from lynx_studio.settings import Settings
+    win = MainWindow(Settings())
+    key = next(s for s in win.findChildren(QShortcut) if s.key().toString() == 'Ctrl+R')
+    assert not key.autoRepeat()
+    win.close()

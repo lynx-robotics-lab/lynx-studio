@@ -499,3 +499,18 @@ def test_a_running_preview_without_intrinsics_is_not_told_to_start(qapp, xdg, mo
     assert page.head.title_l.text() == 'Getting the camera ready' and page.way.button.isHidden()
     assert 'Start the preview' not in page.head.sub_l.text() + page.bar.sub.full
     win.close()
+
+
+def test_a_double_click_on_use_it_solves_nothing(qapp, xdg, monkeypatch, double_click):
+    win, scr, page = board_page(qapp, xdg, monkeypatch)
+    win.resize(1280, 800)
+    seven(page)
+    page.solve_b.click()
+    _wait(qapp, page)
+    flow, solved = page.st.flow, []
+    solve = flow.solve
+    monkeypatch.setattr(flow, 'solve', lambda drop=(): solved.append(1) or solve(drop))
+    under = double_click(win, page.accept_b)
+    _wait(qapp, page)
+    assert under is page.solve_b and not solved and '32957407' in calibration.cameras()
+    win.close()

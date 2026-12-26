@@ -2,17 +2,17 @@
 headlines. Lynx Studio uses the same file: import only theme, icons, fonts and widgets here.
 
 States are 'ok', 'warn', 'bad', 'off' (not used), 'same' (unchanged), 'info' (just so) and 'none' (no icon); a status is always an icon plus words."""
-from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolTip,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+                               QToolTip, QVBoxLayout, QWidget)
 
 from .fonts import SANS
 from .icons import icon
 from .theme import T
 from .widgets import ElidedLabel, H, L, V, segments, tabular
 
-__all__ = ['btn', 'StepBar', 'ActionBar', 'check_row', 'segments', 'note', 'disclosure', 'HeadLine']
+__all__ = ['btn', 'guard', 'StepBar', 'ActionBar', 'check_row', 'segments', 'note', 'disclosure', 'HeadLine']
 
 STATES = {'ok': ('check', 'ok', 'passed'), 'warn': ('alert', 'warn', 'needs attention'), 'bad': ('x', 'bad', 'failed'),
           'off': ('circle-dot', 'fg3', 'not used'), 'none': (None, 'fg3', ''),
@@ -21,6 +21,42 @@ STEP_WORDS = {'todo': 'not done', 'done': 'done', 'warn': 'needs attention', 'li
 
 
 ICON_GAP = 5  # added to the style's own 4 px between a button's icon and its words
+
+
+_KEYS = frozenset((QEvent.KeyPress, QEvent.KeyRelease))
+_PRESSES = frozenset((QEvent.MouseButtonPress, QEvent.MouseButtonDblClick))
+
+
+class _Guard(QObject):
+    last, at, where = None, None, None  # the last click: its button, time and place
+
+    def eventFilter(self, w, e):
+        t = e.type()
+        if t in _KEYS:
+            return e.isAutoRepeat() and e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space)
+        if t not in _PRESSES and t != QEvent.MouseButtonRelease or e.button() != Qt.LeftButton:
+            return False
+        here = e.globalPosition().toPoint()
+        if t == QEvent.MouseButtonRelease:
+            if w.rect().contains(e.position().toPoint()):
+                self.last, self.at, self.where = w, e.timestamp(), here
+            return False
+        return (self.at is not None and 0 <= e.timestamp() - self.at < QApplication.doubleClickInterval()
+                and (here - self.where).manhattanLength() <= QApplication.styleHints().startDragDistance()
+                and not (w.property('repeats') and w == self.last))
+
+
+_GUARD = _Guard()
+
+
+def guard(button):
+    """Keeps one gesture from acting twice: a second click in the same place within the double-click time is swallowed,
+    whatever has appeared or moved there meanwhile (the next step's button, "Cancel" where "Start" was), and a held
+    Enter or Space doesn't repeat. Use it on anything that is clicked to do something; `btn`, the action bar, the step
+    tiles and the rows here already do. A button meant to be clicked quickly (previous, next, plus, minus) sets the
+    property 'repeats': its own repeats then pass. Returns `button`."""
+    button.installEventFilter(_GUARD)
+    return button
 
 
 def set_icon(b, name, ink, size, words=True):
@@ -53,7 +89,7 @@ def btn(text, kind='', icon_name=None, tip='', large=False):
         b.setAccessibleName(tip)
     b.setFocusPolicy(Qt.TabFocus)  # the ring is for the keyboard: a click leaves none
     b.setCursor(Qt.PointingHandCursor)
-    return b
+    return guard(b)
 
 
 def _icon_label(size):
@@ -92,6 +128,7 @@ class StepTile(QPushButton):
         self.setFixedHeight(76)
         self.setMinimumWidth(96)
         self._describe()
+        guard(self)
 
     def set(self, state, sub):
         if (state, sub) != (self.state, self.sub):
@@ -219,7 +256,7 @@ class ActionBar(QFrame):
 
     def add(self, *buttons):
         for b in buttons:
-            self.buttons.addWidget(b)
+            self.buttons.addWidget(guard(b))
 
 
 class CheckRow(QFrame):
@@ -273,6 +310,7 @@ class ClickRow(CheckRow):
             self.layout().addWidget(mark)
         self.setAttribute(Qt.WA_Hover)
         self.set_clickable(True)
+        guard(self)
 
     def set_clickable(self, on):
         self.clickable = on
@@ -352,6 +390,7 @@ class Disclosure(QWidget):
         self.button.setAccessibleName(title)
         self.button.setFocusPolicy(Qt.TabFocus)
         self.button.setCursor(Qt.PointingHandCursor)
+        guard(self.button)
         self.chevron = _icon_label(18)
         h = QHBoxLayout(self.button)
         h.setContentsMargins(0, 0, 0, 0)

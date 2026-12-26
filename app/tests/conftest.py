@@ -121,3 +121,27 @@ def no_import(monkeypatch, tmp_path):
     from lynx_studio import calibration
 
     monkeypatch.setattr(calibration, "HESAI_LIVOX", tmp_path / "absent" / "extrinsic.json")
+
+
+@pytest.fixture
+def double_click(qapp):
+    """A real double click on `button`: press, release, then a second press 100 ms later and its release, each delivered
+    to whatever is under the pointer by then (as in Lynx Forge's tests). Returns what was under it the second time."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    clock = [10 ** 7]
+
+    def click(win, button, gap=100):
+        qapp.processEvents()
+        pos = button.mapToGlobal(button.rect().center())
+        clock[0] += 10_000
+        for n, kind in enumerate((QEvent.MouseButtonPress, QEvent.MouseButtonDblClick)):
+            under = win.childAt(win.mapFromGlobal(pos)) if button is not win else win
+            for k, (ev, held) in enumerate(((kind, Qt.LeftButton), (QEvent.MouseButtonRelease, Qt.NoButton))):
+                e = QMouseEvent(ev, QPointF(under.mapFromGlobal(pos)), QPointF(pos), Qt.LeftButton, held, Qt.NoModifier)
+                e.setTimestamp(clock[0] + n * gap + k * 10)
+                qapp.sendEvent(under, e)
+            qapp.processEvents()
+        return under
+
+    return click

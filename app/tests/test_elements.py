@@ -309,3 +309,17 @@ def test_axis_range_ignores_stray_points():
     assert pointstyle.bounds(exact, [np.array([0.0, 7.0, 255.0], np.float32)]) == (0.0, 255.0)
     assert pointstyle.bounds(pointstyle.PointStyle(auto=False), [z]) == (-2.0, 4.0)
     assert pointstyle.bounds(s, [np.empty(0, np.float32)]) == (0.0, 1.0)
+
+
+def test_a_double_click_acts_once_but_the_frame_steps_take_each(qapp, xdg, double_click):
+    from lynx_studio.replay.transport import Transport
+    t = Transport()
+    t.resize(900, 80)
+    t.show()
+    did = []
+    for name in ('prev', 'next', 'play'):
+        getattr(t, name).clicked.connect(lambda _=False, n=name: did.append(n))
+    for b in (t.prev, t.next, t.play):
+        double_click(b, b)
+    assert did == ['prev', 'prev', 'next', 'next', 'play']
+    t.close()

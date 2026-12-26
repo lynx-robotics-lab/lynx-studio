@@ -565,3 +565,18 @@ def test_a_theme_change_during_a_segment_read_keeps_the_run(qapp, xdg, mini_sess
     wait_until(lambda: started)
     assert started == [new] and not new.st.reading
     win.close()
+
+
+def test_a_double_click_on_use_the_new_one_starts_no_run(qapp, xdg, monkeypatch, double_click):
+    win, scr = build(qapp, xdg)
+    win.resize(1280, 800)
+    win.show()
+    sensors(monkeypatch, win)
+    scr.set_source(S.LIVE)
+    result(scr, 0.61, 0.16)
+    under = double_click(win, scr.accept_b)
+    assert saved_file(xdg) and under is scr.run_btn and scr.run_btn.text() == 'Start calibration'
+    assert not scr.busy()
+    QTest.mouseClick(scr.run_btn, Qt.LeftButton)  # a click of its own does what it says
+    assert scr.busy()
+    win.close()

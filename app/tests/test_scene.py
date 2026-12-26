@@ -347,3 +347,35 @@ def test_no_camera_status_is_not_called_depth_off(qapp, xdg, monkeypatch):
     page.poll()
     assert page.head.title_l.text() == 'Depth is off'
     win.close()
+
+
+def test_a_double_click_neither_solves_after_use_it_nor_cancels_the_solve(qapp, xdg, monkeypatch, double_click):
+    from lynx_studio.calib import scene_page as P
+
+    started, cancelled = [], []
+
+    class Job:
+        def __init__(self, *a, **k):
+            self.finished = False
+            started.append(1)
+
+        def poll(self):
+            return []
+
+        def cancel(self):
+            cancelled.append(1)
+    monkeypatch.setattr(P.engine, 'Job', Job)
+    win, page = scene_screen(qapp, monkeypatch, {'depth': 'on', 'depth_mode': 'NEURAL_PLUS'})
+    win.resize(1280, 800)
+    win.show()
+    page.timer.stop()
+    view = dict(VIEW, depth=np.ones((360, 640), np.float32))
+    page.st.views, page.st.result = [view], dict(GOOD)
+    page.refresh()
+    under = double_click(win, page.accept_b)
+    assert under is page.solve_b and not started and page.st.result is None
+    page.st.views = [view]
+    page.refresh()
+    under = double_click(win, page.solve_b, gap=100)
+    assert started == [1] and not cancelled and under is page.cancel_b
+    win.close()

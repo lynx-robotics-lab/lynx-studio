@@ -79,6 +79,8 @@ class Transport(QWidget):
             _dim(b, name, 17)
             b.setFixedWidth(40)
             b.setStyleSheet('QPushButton { padding: 0; }')
+        for b in (self.prev, self.next):
+            b.setProperty('repeats', True)  # stepping by quick clicks is meant (`elements.guard`)
         self.play = btn('Play', 'primary')
         self.play.setMinimumWidth(104)
         self.set_playing(False)

@@ -93,7 +93,7 @@ class MainWindow(QMainWindow):
         self.rigd.changed.connect(self.refresh_steps)
         self.rigd.ended.connect(self.rescan_libraries)  # the recording just made is counted on Review's tile
         self.replay_player.opened.connect(self.refresh_steps)
-        QShortcut(QKeySequence('Ctrl+R'), self, self.record_key)  # on the window, so a theme rebuild keeps one of each
+        QShortcut(QKeySequence('Ctrl+R'), self, self.record_key).setAutoRepeat(False)  # on the window: one of each after a theme rebuild
         for n, (i, _) in enumerate(STEPS, 1):
             QShortcut(QKeySequence(f'Ctrl+{n}'), self, lambda i=i: self.go(i))
         QShortcut(QKeySequence(f'Ctrl+{len(STEPS) + 1}'), self, lambda: self.open_design())
