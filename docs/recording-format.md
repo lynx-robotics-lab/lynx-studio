@@ -219,7 +219,7 @@ The socket's buffer is `SO_SNDBUF`: rigd asks for 4 MiB and the kernel caps the 
 datagram is charged its full size, so a 22 KB batch of 16 records costs about 23 KB. At the default
 `wmem_max` (212992) the grant is 425984 bytes, about 18 batches (about 290 records, about 50 ms at the
 rig's ~5,800 packets/s). With `wmem_max` at 4 MiB the grant is 8 MiB, about 350 batches (about 1 s;
-`net.unix.max_dgram_qlen`, 512 by default, also caps the queue). The Sync tab's "tap send buffer" check
+`net.unix.max_dgram_qlen`, 512 by default, also caps the queue). Sync's "Preview buffer" check
 raises it. The reader must still drain the socket promptly, and from a thread that does not need the
 Python GIL: a reader that decodes or draws on the same thread will see `tap_dropped` grow.
 `rigpy.TapReader` does this in Rust.

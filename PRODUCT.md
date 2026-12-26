@@ -29,20 +29,20 @@ It replaces hand-run ROS scripts with one app that owns the whole rig. Clock syn
 - **Robot-mounted:** the app can run on the robot's onboard PC, which is mostly unattended or viewed remotely.
 - **Typical session:**
   1. Open the app; it starts `ptp4l`.
-  2. Check Sync.
-  3. Look at the Live fused cloud and the cameras.
-  4. Record with a session name.
-  5. Replay and inspect.
+  2. Check Connect and Sync.
+  3. Look at the fused cloud and the cameras on Record.
+  4. Record with a name.
+  5. Inspect it on Review.
 - **Calibration:** done occasionally, at the rig, against real scene features (the URC lander mock, the ChArUco board).
 
 ## Capabilities and Constraints
 
-- **Screens:**
-  - **Live:** fused lidar view, cameras, ZED points in 3D, rates, record.
-  - **Replay:** library, timeline lanes, stepping.
-  - **Calibrate:** LIDAR ↔ LIDAR, CAMERA ↔ LIDAR, SCENE (DEPTH).
+- **Screens,** five steps in the order of the work:
+  - **Connect:** every sensor, its status and settings.
   - **Sync:** PTP, offsets, checks with Fix.
-  - **Devices.**
+  - **Calibrate:** lidar to lidar, camera to lidar with a board, camera to lidar with depth.
+  - **Record:** the fused lidar view, cameras, ZED points in 3D, IMU, the Record bar.
+  - **Review:** library, timeline, stepping.
 - **Anti-goals**, which count as failures even if everything else works:
   - losing or silently corrupting data;
   - a timestamp that looks trustworthy but isn't (an unsynced sensor shown as synced);
@@ -55,15 +55,14 @@ It replaces hand-run ROS scripts with one app that owns the whole rig. Clock syn
 
 ## Brand Commitments
 
-- **Name and icons:** the name is Lynx Studio, by Lynx Robotics Lab. The icons are `docs/brand/lynx-studio-icon.svg` and `docs/brand/lynx-robotics-lab.svg`.
-- **Current look:** ZED-tools style, with flat Black and White themes, a light violet accent and Geist fonts.
-  - The user says this look is **open to change**: a later redesign may replace it.
+- **Name and icons:** the name is Lynx Studio, by Lynx Robotics Lab. The logo is the lab's lynx, coloured like the point clouds, on a graphite tile with the red record dot (`docs/brand/lynx-studio-icon.svg`; the lab's own is `docs/brand/lynx-robotics-lab.svg`).
+- **Current look:** flat Black and White themes, one solid near-black or near-white main button per screen, teal for data and keyboard focus, red fill only for recording, Geist fonts. The rules are in `docs/ui-guide.md`.
   - Rejected directions: a card dashboard (called "boring AI slop") and a lime accent.
 
 ## Evidence on Hand
 
-- **Screenshots** of every tab in both themes: `docs/ui-spec/screens-final/`.
-- **UI spec prototype:** `docs/ui-spec/preview2.py`.
+- **Screenshots** of the five steps: `docs/screens/` (`tools/screenshots.py` takes them).
+- **UI guide:** `docs/ui-guide.md`. The first look's prototype and screenshots stay in `docs/ui-spec/`.
 - **Design and format specs:** `docs/design.md` and `docs/recording-format.md`.
 - **Measured rig facts:** about 26 GB/hour of raw data; ZED image latency about 63 ms and depth latency about 80 ms on the laptop.
 - **Absences:** there are no users outside the lab, no testimonials and no benchmarks against other tools. Do not invent them.

@@ -2,6 +2,8 @@
 
 Status: draft for approval, 2026-11-25. Approved UI look: `docs/ui-spec/` (run `preview2.py`; screenshots in `screens/`).
 
+Since the 2026-12 redesign the screens are five steps: **Connect** (the Devices tab below), **Sync**, **Calibrate**, **Record** (the Live tab) and **Review** (Replay). Their look and words are in [`ui-guide.md`](ui-guide.md); the text below keeps the earlier names.
+
 ## 1. What and why
 
 A Linux desktop app for collecting raw data from a sensor rig, used later for SLAM and odometry. The current rig is a Hesai Pandar40P and a Livox Mid-360 (with its built-in IMU). It replaces the hand-run ROS scripts (`hesai_livox/start_all.sh`).

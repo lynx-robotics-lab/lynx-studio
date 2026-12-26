@@ -9,6 +9,24 @@ then `packaging/publish-apt.sh X.Y.Z` to point the apt repository at it. Attach 
 
 
 
+## Unreleased
+
+The screens were redesigned. Recording, the file formats and your settings are as before.
+
+### Changed
+- **Five steps instead of tabs**, in the order of the work: **Connect** (was Devices), **Sync**, **Calibrate**, **Record** (was Live) and **Review** (was Replay). Each step's tile says where it stands, and Ctrl+1 to Ctrl+5 go to them.
+- **One main button per screen**, in a bar at the bottom that says where things stand and what to do next.
+- **Words in place of codes:** clock state, problems and results are said in plain sentences; the technical figures are under Details and Options.
+- **Record:** a status card over the lidar view; the sensor figures, streams and data quality moved to **Options**; viewers, lidar choice and display options moved to **View**. The button that ends a recording reads **Stop and save**.
+- **Calibrate:** the three modes sit side by side, each with its result in the side pane. Lidar results are taken with **Use the new one** or left with **Keep the old one**.
+- **Design a sensor rig** moved to Settings (the gear), and Ctrl+6.
+- The app's version moved from the footer to the bottom of Settings.
+- A new logo: the lab's lynx, coloured like the point clouds.
+
+### New
+- Screen readers get names for icon buttons, fields, number boxes and rows that can be clicked.
+- A UI guide (`docs/ui-guide.md`) and tests that check the screens follow it.
+
 ## [1.0.2] - 2026-12-19
 
 ### Added
