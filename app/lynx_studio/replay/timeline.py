@@ -166,9 +166,13 @@ class Timeline(QWidget):
             colour = stream_colour(key) if played else mix(stream_colour(key), void, DIM)
             for a, b in self.occupied().get(lane, ()):
                 p.fillRect(QRectF(a, y, max(1.0, b - a), DATA_H), colour)
+        self._dropouts(p)
+
+    def _dropouts(self, p):
+        for i, (lane, _, _) in enumerate(LANES):
             for a, b in self.ix.dropouts.get(lane, ()):
                 xa, xb = self.x(a), max(self.x(a) + 3, self.x(b))  # a short one stays visible
-                p.fillRect(QRectF(xa, y, xb - xa, DATA_H), QColor(T['bad']))
+                p.fillRect(QRectF(xa, DATA_Y + i * DATA_PITCH, xb - xa, DATA_H), QColor(T['bad']))
 
     def layers(self):
         """(lanes, played strips): what does not move, drawn once per size and recording, so a frame costs the same
@@ -233,6 +237,7 @@ class Timeline(QWidget):
             a.setAlpha(70)
             xa, xb = self.x(self.span[0]), self.x(self.span[1])
             p.fillRect(QRectF(xa, 4, max(2.0, xb - xa), AXIS_Y - 6), a)
+            self._dropouts(p)  # over the band: it must not pale the gaps
         p.setRenderHint(QPainter.Antialiasing)
         bottom = self.lane_y(LANES[-1][0]) + DATA_H // 2 + 3
         p.fillRect(QRectF(ph - 1, 6, 2, bottom - 6), QColor(T['fg']))

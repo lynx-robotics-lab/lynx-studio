@@ -1054,3 +1054,55 @@ def test_with_nothing_to_show_the_lanes_go_and_the_button_says_record(qapp, win,
     pl.open(tmp_path / 'nowhere')
     wait_until(qapp, lambda: not pl.busy)
     assert lanes() == (False, False, False) and sc.record_b.text() == 'Go to Record'
+
+
+# ---------------------------------------------------------------- follow-ups
+def test_the_calibrate_band_does_not_pale_a_gap(qapp, win, mini_session_gap):
+    open_session(qapp, win, mini_session_gap)
+    tl = screen(win).timeline
+    tl.span = tl.ix.t0, tl.ix.t1  # the Calibrate screen's segment, here over all of it
+    img = tl.grab().toImage()
+    a, b = tl.ix.dropouts['livox_points'][0]
+    at = int(tl.x((a + b) / 2))
+    assert img.pixelColor(at, tl.lane_y('livox_points')) == QColor(theme.T['bad'])
+
+
+def test_the_open_recording_is_in_view_after_a_change_of_folder(qapp, win, mini_session, tmp_path):
+    for i in range(14):
+        copy_of(mini_session, tmp_path / 'many' / f'r{i:02d}', name=f'r{i:02d}', created_utc=f'2026-12-{i + 1:02d}T09:00:00Z')
+    win.show()
+    win.resize(1280, 720)
+    lib = screen(win).library
+    wait_until(qapp, lambda: lib.list.count() >= 1)  # the fixture's own folder is listed first
+    open_session(qapp, win, tmp_path / 'many' / 'r00')  # the oldest: last in its folder's list
+    lib.rescan(str(tmp_path / 'many'))
+    wait_until(qapp, lambda: lib.list.count() == 14)
+    qapp.processEvents()
+    row = lib.list.visualItemRect(lib.list.item(lib.marked()))
+    assert lib.marked() == 13 and lib.list.viewport().rect().contains(row.center())
+
+
+@pytest.mark.parametrize('was, presses, then', [(False, 1, True), (True, 2, False), (False, 2, False)])
+def test_what_is_done_while_a_finished_recording_is_read_again_wins(qapp, win, mini_session, tmp_path, monkeypatch,
+                                                                     was, presses, then):
+    path = growing(mini_session, tmp_path / 'grow')
+    win.rigd.changed.emit(rec_view(win, path))
+    pl = open_session(qapp, win, path)
+    pl.set_speed(0)
+    pl.go(pl.ix.key(9))
+    wait_until(qapp, lambda: pl.shown == pl.wanted)
+    if was:
+        pl.play(True)
+    finish(mini_session, path)
+    go_on, real = threading.Event(), P.Index
+    monkeypatch.setattr(P, 'Index', lambda p: (go_on.wait(10), real(p))[1])  # the read takes its time
+    win.rigd.changed.emit(stopped(win))
+    assert pl.busy
+    for _ in range(presses):
+        pl.play(not pl.playing)
+    pl.seek_host(int(pl.ix.master_host[3]))
+    go_on.set()
+    wait_until(qapp, lambda: not pl.busy and pl.ix.n == 31 and pl.shown is not None and pl.shown[0] >= 3)
+    qapp.processEvents()
+    assert pl.shown[0] in (3, 4) and pl.playing is then
+    pl.play(False)

@@ -97,6 +97,7 @@ class ReplayScreen(QWidget):
         pl.opened.connect(self.after_open)
         pl.frameShown.connect(self.on_frame)
         pl.playingChanged.connect(tr.set_playing)
+        pl.playingChanged.connect(self.keep_play)
         win.rigd.changed.connect(self.on_rigd)
         # shown only while Review is the visible tab; a focused search box keeps its own keys
         for key, fn in (('Space', lambda: pl.play(not pl.playing)), ('Left', lambda: pl.step(-1)),
@@ -309,6 +310,18 @@ class ReplayScreen(QWidget):
             self.win.review_resume = path, at, pl.playing  # on the window: a theme rebuild may come in between
             pl.open(ix.path)
 
+    def keep_play(self, on):
+        """Play or pause pressed while a finished recording is read again: the newest wins over what it was doing."""
+        resume = getattr(self.win, 'review_resume', None)
+        if resume and self.player.busy:
+            self.win.review_resume = *resume[:2], on
+
+    def keep_place(self):
+        """Just before the index that was read again replaces the old one: a seek or step made meanwhile wins."""
+        resume, pl = getattr(self.win, 'review_resume', None), self.player
+        if resume and pl.ix and pl.wanted and str(pl.ix.path) == resume[0] and len(pl.ix.master_host):
+            self.win.review_resume = resume[0], int(pl.ix.master_host[pl.wanted[0]]), resume[2]
+
     def after_open(self, ix):
         ended, self.win.review_ended = getattr(self.win, 'review_ended', None), None
         resume, self.win.review_resume = getattr(self.win, 'review_resume', None), None
@@ -381,6 +394,8 @@ class ReplayScreen(QWidget):
 
     # ---------------------------------------------------------------- the player
     def set_busy(self, busy):
+        if not busy:
+            self.keep_place()  # the player still holds the old index here
         self.library.set_busy(busy)
         self.refresh_message()
         self.show_note()

@@ -184,6 +184,7 @@ class Library(QWidget):
         self.root, self.rows, self.current = root, [], None
         self.recording = None  # the folder rigd is recording into now
         self.ready = False  # the first scan has answered
+        self.listed = None  # the folder whose recordings the list holds
         self.busy_lbl = L('', 'meta')
         self.busy_lbl.hide()
         self.choose = btn('Choose folder', 'quiet')
@@ -259,7 +260,8 @@ class Library(QWidget):
         if root != self.root:
             return
         self.rows, self.ready = [] if isinstance(rows, Exception) else rows, True
-        self._fill()
+        fresh, self.listed = root != self.listed, root
+        self._fill(fresh)
 
     def set_recording(self, path):
         """The folder being recorded into (None: none): it is not an unfinished recording."""
@@ -267,11 +269,11 @@ class Library(QWidget):
             self.recording = path
             self._fill()
 
-    def _fill(self):
+    def _fill(self, fresh=False):
         """Bring the list up to `rows`, building only the rows that are new or changed; the cursor stays on its
-        recording."""
+        recording. `fresh`: another folder's list, so the open recording is scrolled into view."""
         ls = self.list
-        cursor, empty = ls.currentItem() and ls.currentItem().data(256), not ls.count()  # 256: Qt.UserRole
+        cursor = ls.currentItem() and ls.currentItem().data(256)  # 256: Qt.UserRole
         paths = {r['path'] for r in self.rows}
         for i in reversed(range(ls.count())):
             if ls.item(i).data(256) not in paths:
@@ -296,7 +298,7 @@ class Library(QWidget):
             if r['path'] == cursor:
                 ls.setCurrentRow(i)
         self.filter(self.search.text())
-        self.select(self.current, scroll=empty)
+        self.select(self.current, scroll=fresh)
         self._ring()
 
     def filter(self, text):
